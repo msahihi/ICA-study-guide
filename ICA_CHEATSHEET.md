@@ -685,7 +685,36 @@ k label namespace demo istio-injection=enabled --overwrite
 yq -i '.spec.hosts[0] = "reviews"' vs.yaml                # edit YAML in place
 ```
 
-**Find YAML in the docs fast**: search `istio.io` for the resource name plus the task word (for example `VirtualService weighted route`, `AuthorizationPolicy deny`, `PeerAuthentication strict`). The docs "Tasks" pages have copy-ready YAML; the "Reference" pages have the field tables.
+**Find YAML in the docs fast**: open a *Tasks* page for copy-ready YAML, a *Reference* page for field names and allowed values, and *Ops* for common problems. Skip Concepts pages on the exam. Prefix every path with `https://istio.io/v1.31/docs/`.
+
+| Exam task | Page |
+| --- | --- |
+| Ingress Gateway + VirtualService | [`tasks/traffic-management/ingress/ingress-control/`](https://istio.io/v1.31/docs/tasks/traffic-management/ingress/ingress-control/) |
+| TLS or mTLS at the gateway | [`tasks/traffic-management/ingress/secure-ingress/`](https://istio.io/v1.31/docs/tasks/traffic-management/ingress/secure-ingress/) |
+| Route by header or version | [`tasks/traffic-management/request-routing/`](https://istio.io/v1.31/docs/tasks/traffic-management/request-routing/) |
+| Weighted split | [`tasks/traffic-management/traffic-shifting/`](https://istio.io/v1.31/docs/tasks/traffic-management/traffic-shifting/) |
+| Fault injection | [`tasks/traffic-management/fault-injection/`](https://istio.io/v1.31/docs/tasks/traffic-management/fault-injection/) |
+| Timeout and retry | [`tasks/traffic-management/request-timeouts/`](https://istio.io/v1.31/docs/tasks/traffic-management/request-timeouts/) |
+| Circuit breaker | [`tasks/traffic-management/circuit-breaking/`](https://istio.io/v1.31/docs/tasks/traffic-management/circuit-breaking/) |
+| Mirroring | [`tasks/traffic-management/mirroring/`](https://istio.io/v1.31/docs/tasks/traffic-management/mirroring/) |
+| ServiceEntry, egress | [`tasks/traffic-management/egress/egress-control/`](https://istio.io/v1.31/docs/tasks/traffic-management/egress/egress-control/) |
+| Egress gateway | [`tasks/traffic-management/egress/egress-gateway/`](https://istio.io/v1.31/docs/tasks/traffic-management/egress/egress-gateway/) |
+| PeerAuthentication, mTLS | [`tasks/security/authentication/authn-policy/`](https://istio.io/v1.31/docs/tasks/security/authentication/authn-policy/) |
+| JWT | [`tasks/security/authentication/jwt-route/`](https://istio.io/v1.31/docs/tasks/security/authentication/jwt-route/), [`tasks/security/authorization/authz-jwt/`](https://istio.io/v1.31/docs/tasks/security/authorization/authz-jwt/) |
+| AuthorizationPolicy | [`tasks/security/authorization/authz-http/`](https://istio.io/v1.31/docs/tasks/security/authorization/authz-http/), [`tasks/security/authorization/authz-deny/`](https://istio.io/v1.31/docs/tasks/security/authorization/authz-deny/) |
+| Canary upgrade | [`setup/upgrade/canary/`](https://istio.io/v1.31/docs/setup/upgrade/canary/) |
+| Troubleshooting | [`ops/common-problems/network-issues/`](https://istio.io/v1.31/docs/ops/common-problems/network-issues/), [`ops/diagnostic-tools/istioctl-analyze/`](https://istio.io/v1.31/docs/ops/diagnostic-tools/istioctl-analyze/) |
+| Field tables | [`reference/config/networking/virtual-service/`](https://istio.io/v1.31/docs/reference/config/networking/virtual-service/), [`reference/config/networking/destination-rule/`](https://istio.io/v1.31/docs/reference/config/networking/destination-rule/), [`reference/config/security/authorization-policy/`](https://istio.io/v1.31/docs/reference/config/security/authorization-policy/), [`reference/config/security/peer_authentication/`](https://istio.io/v1.31/docs/reference/config/security/peer_authentication/) |
+
+**Docs workflow per task (about 60 seconds)**:
+
+1. Write down the namespace, resource names, hosts, ports and subsets from the task text.
+2. Open the matching page and copy the smallest block that works (copy button, or Ctrl+Shift+C in the exam terminal; paste with Ctrl+Shift+V).
+3. Skip the sample-app deployment steps (Bookinfo, httpbin): the exam workloads already exist. Copy only the Istio resources.
+4. Replace every sample name and namespace (`default`, `bookinfo`, `productpage`) with the ones in the task. This is the most common way to lose points.
+5. Apply, then verify with `istioctl analyze -n <ns>` and a `curl` from a `sleep` pod.
+
+**Docs habits**: keep one tab per domain open all exam; search with the resource name plus the verb (`VirtualService weighted`, `AuthorizationPolicy deny`, `PeerAuthentication port`); take the shape from the Tasks page and check unusual fields in the Reference page; use `k explain virtualservice.spec.http.retries` as an offline fallback.
 
 **Verify in under 30 seconds**:
 
