@@ -2,7 +2,7 @@
 
 ## Overview
 
-The **Istio Certified Associate (ICA)** is a Linux Foundation / CNCF certification that validates your ability to install, configure, secure and troubleshoot Istio service meshes. The exam is **performance-based**: you complete hands-on tasks on a live cluster within 2 hours, so speed and accuracy with `kubectl` and `istioctl` matter as much as theory.
+The **Istio Certified Associate (ICA)** is a Linux Foundation / CNCF certification that validates your ability to install, configure, secure and troubleshoot Istio service meshes. The exam is **performance-based**: you complete 15-20 hands-on tasks on a live cluster within 2 hours, so speed and accuracy with `kubectl` and `istioctl` matter as much as theory.
 
 **Who should take it:**
 
@@ -20,14 +20,14 @@ The **Istio Certified Associate (ICA)** is a Linux Foundation / CNCF certificati
 - Helm: v3.x
 - Gateway API: v1.6.0 (the version Istio 1.31 lists)
 
-**Note**: This guide covers the Istio version reported for the ICA exam environment as of December 2026. The Linux Foundation does not publish the exact exam version or the passing score, so confirm both in your exam portal. Using a different Istio version may result in different behavior or syntax. Documentation links point to the versioned [Istio 1.31 docs](https://archive.istio.io/v1.31/docs/), not the latest docs.
+**Note**: This guide covers the Istio version reported for the ICA exam environment as of December 2026. The Linux Foundation lists the exam environment as Istio v1.31 and the passing score as 68%; confirm both in your exam portal before test day. Using a different Istio version may result in different behavior or syntax. Documentation links point to the versioned [Istio 1.31 docs](https://istio.io/v1.31/docs/), not the latest docs.
 
 ## What's in This Directory
 
 - [ICA_CHEATSHEET.md](ICA_CHEATSHEET.md) - Condensed commands, API fields, tables and exam tips
 - [domains/](domains/) - Theory for each exam domain with examples and key points
 - [labs/](labs/README.md) - 20 hands-on labs on a local kind cluster, with solutions
-- [mock-questions/](mock-questions/README.md) - Two timed, performance-based mock exams (16 tasks each)
+- [mock-questions/](mock-questions/README.md) - Two timed, performance-based mock exams (16 tasks each; the real exam has 15-20)
 
 ## Topics Covered
 
@@ -66,7 +66,7 @@ The **Istio Certified Associate (ICA)** is a Linux Foundation / CNCF certificati
 
 - [Official ICA certification page](https://training.linuxfoundation.org/certification/istio-certified-associate-ica/)
 - [CNCF ICA curriculum](https://github.com/cncf/curriculum)
-- [Istio 1.31 documentation](https://archive.istio.io/v1.31/docs/)
+- [Istio 1.31 documentation](https://istio.io/v1.31/docs/)
 - [Istio 1.31 release notes](https://istio.io/latest/news/releases/1.31.x/announcing-1.31/)
 - [Kubernetes documentation](https://kubernetes.io/docs/)
 - [Gateway API documentation](https://gateway-api.sigs.k8s.io/)
@@ -100,7 +100,26 @@ The **Istio Certified Associate (ICA)** is a Linux Foundation / CNCF certificati
 | 3 | Domain 2, part 2: egress, resilience, fault injection (labs 10-12) | Configure and verify timeouts, retries and circuit breaking |
 | 4 | Domain 3: Securing Workloads (labs 13-16) | Apply mTLS, JWT and authorization policies and test them |
 | 5 | Domain 4: Troubleshooting (labs 17-20) | Diagnose a broken mesh using only `istioctl` and `kubectl` |
-| 6 | Mock exams and gap review | Score 70% or more on both mock exams within the time limit |
+| 6 | Mock exams and gap review | Score 68% or more (the real passing score; aim for 80%) on both mock exams within the time limit |
+
+### The Real Exam Environment
+
+Practice the way the exam works. These facts come from the Linux Foundation's exam instructions:
+
+| Item | What to expect |
+| --- | --- |
+| Format | 15-20 performance-based tasks in 2 hours, on a remote desktop (PSI Secure Browser) |
+| Passing score | 68% |
+| Hosts | Each task names a host: `ssh <host>`, work there, then `exit` back to `base` before the next task. Nested SSH is not allowed |
+| Tools on the hosts | `kubectl` (alias `k`, with completion), `istioctl` (with completion), `yq`, `curl`, `wget`, `man`. **Helm is not listed** |
+| Allowed documentation | `istio.io/docs`, `istio.io/blog` and `kubernetes.io/docs` (search on those sites is allowed). GitHub and `helm.sh` are not allowed |
+| Timer | Alerts at 30, 15 and 5 minutes. Pausing does not stop the clock |
+
+How this guide maps to that:
+
+- Each lab ends with **Exam-Style Tasks**: short tasks with exact names, no hints, graded by cluster state.
+- Each topic file has an **Exam Focus** section: the typical task shape, the fastest approach, where to find it in the docs, and common traps.
+- Helm and GitHub-sourced steps are labelled as lab setup only, because they are not available on the exam hosts.
 
 ### Lab Environment Setup
 

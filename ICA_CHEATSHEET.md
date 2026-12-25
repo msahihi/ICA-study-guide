@@ -14,6 +14,7 @@
 6. [Quick Reference Tables](#quick-reference-tables)
 7. [Common Patterns & Best Practices](#common-patterns--best-practices)
 8. [Exam Tips](#exam-tips)
+9. [Speed Sheet](#speed-sheet)
 
 ---
 
@@ -214,6 +215,7 @@
 - First command: `istioctl analyze -A`
 - `istioctl validate` checks schema; `analyze` checks cross-resource references
 - IST0101 means a referenced resource (host, subset, gateway) does not exist
+- IST0173: a DestinationRule subset selects no pods (label typo); IST0174: a DestinationRule host matches no service; IST0132: a VirtualService host is not in the Gateway; IST0102: namespace not injected; IST0118: port name lacks a protocol prefix
 - Service port names need a protocol prefix (`http-`, `grpc-`, `tcp-`) or Istio treats the port as TCP
 - STRICT PeerAuthentication plus a DestinationRule with `tls.mode: DISABLE` gives 503 `UC`; with no DestinationRule, auto mTLS works
 - Do not combine `istio-injection=enabled` with `istio.io/rev`
@@ -346,6 +348,8 @@ kubectl run test --image=curlimages/curl --dry-run=client -o yaml -- sleep 3600
 ```
 
 ### Helm Install Order
+
+Helm is not on the exam hosts; know this order for understanding, and use `istioctl install` on the exam.
 
 ```bash
 helm repo add istio https://blob.istio.io/istio-release/charts
@@ -589,7 +593,10 @@ spec:
 
 ### General Test-Taking Strategy
 
-- The exam is 2 hours and hands-on; the official passing score and task count are not published, so check your exam portal
+- The exam is 2 hours, hands-on, 15-20 tasks; the passing score is 68%
+- Each task names a host: `ssh <host>`, do the work, then `exit` back to `base` (no nested SSH)
+- Tools on the hosts: `kubectl` (alias `k`), `istioctl`, `yq`, `curl`, `wget`, `man`. Helm is not listed
+- Allowed docs: `istio.io/docs`, `istio.io/blog`, `kubernetes.io/docs` only. GitHub and `helm.sh` are not allowed
 - Set `alias k=kubectl` and completion in the first minute
 - Read the whole task, noting the namespace, resource names and cluster context
 - Skip a task that stalls you after about 10 minutes; return to it later
@@ -600,7 +607,7 @@ spec:
 
 **Domain 1 (20%)**:
 
-- Install with `istioctl` and with Helm, from memory
+- Install with `istioctl` from memory; know the Helm order (base, istiod, gateway), but Helm is not on the exam hosts
 - Canary upgrade with revisions and `istioctl tag set`
 - Ambient enrollment label and waypoints
 
@@ -652,5 +659,42 @@ spec:
 - Run `istioctl analyze -A` after every change
 - Use `istioctl x describe pod` to see which policies apply to a workload
 - Test traffic from a `sleep` or `curl` pod inside the mesh
-- Check the official docs search for example YAML: [Istio 1.31 docs](https://archive.istio.io/v1.31/docs/)
+- Check the official docs search for example YAML: [Istio 1.31 docs](https://istio.io/v1.31/docs/)
 - Re-read the task before you move on, to confirm you used the exact names it asked for
+
+---
+
+## Speed Sheet
+
+The exam gives about 6-8 minutes per task. These patterns save the most time.
+
+**Set up in the first minute**:
+
+```bash
+alias k=kubectl
+source <(kubectl completion bash); complete -o default -F __start_kubectl k
+export do="--dry-run=client -o yaml"
+```
+
+**Generate, do not type**:
+
+```bash
+k create deployment web --image=nginx $do > web.yaml      # skeleton workload
+k create secret tls gw-cert --cert=tls.crt --key=tls.key -n istio-system
+k label namespace demo istio-injection=enabled --overwrite
+yq -i '.spec.hosts[0] = "reviews"' vs.yaml                # edit YAML in place
+```
+
+**Find YAML in the docs fast**: search `istio.io` for the resource name plus the task word (for example `VirtualService weighted route`, `AuthorizationPolicy deny`, `PeerAuthentication strict`). The docs "Tasks" pages have copy-ready YAML; the "Reference" pages have the field tables.
+
+**Verify in under 30 seconds**:
+
+| Check | Command |
+| --- | --- |
+| Config is sane | `istioctl analyze -A` |
+| What applies to this pod | `istioctl x describe pod <pod> -n <ns>` |
+| Proxy has the config | `istioctl proxy-config routes <pod> -n <ns>` |
+| Actual behaviour | `k exec deploy/sleep -- curl -s -o /dev/null -w "%{http_code}\n" http://svc:port/path` |
+| Split ratio | `for i in $(seq 20); do k exec deploy/sleep -- curl -s http://svc/ ; done \| sort \| uniq -c` |
+
+**Typical mistakes that cost points**: wrong namespace, forgetting to label the namespace before creating pods, a secret in the wrong namespace, weights not summing to 100, and running `curl` from inside the `istio-proxy` container (it bypasses the mesh).

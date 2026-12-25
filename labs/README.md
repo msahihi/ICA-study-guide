@@ -7,7 +7,7 @@ This directory contains practical exercises for hands-on learning. The real ICA 
 - Istio: v1.31.x (labs use 1.31.6, the latest 1.31 patch at time of writing)
 - Kubernetes: v1.36 (inside the supported range for Istio 1.31)
 - kind: v0.33.0 (the first release that ships the `kindest/node:v1.36.4` image)
-- Helm: v3.x
+- Helm: v3.x (needed only for the Helm lab; it is not pre-installed on the exam hosts)
 
 ## Structure
 
@@ -27,6 +27,8 @@ Labs are organized by exam domain and numbered globally:
 5. **Questions**: Answer embedded questions to reinforce learning
 6. **Cleanup**: Always run cleanup steps to avoid conflicts
 7. **Speed**: Once comfortable, redo labs without reading the steps, using only the [official Istio docs](https://istio.io/latest/docs/) as you would in the exam
+8. **Exam-Style Tasks**: Every lab ends with short tasks in the style of the real exam: exact names, no hints, graded by what the cluster looks like afterwards. Do these after the guided walkthrough, with the clock running, and open only `istio.io/docs`, `istio.io/blog` and `kubernetes.io/docs`
+9. **Exam tools**: On the exam hosts you get `kubectl` (alias `k`), `istioctl`, `yq`, `curl` and `wget`. Helm and GitHub are not available, so steps that need them are marked as lab setup only
 
 ## Environment Setup
 
