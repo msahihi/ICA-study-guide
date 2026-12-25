@@ -6,8 +6,7 @@
 - **Tasks:** 16
 - **Time:** 120 minutes
 - **Total points:** 100 (each task is weighted individually; see Domain Distribution below)
-- **Passing target:** This guide uses **70%** as a working benchmark. The official
-  passing score is not published by the Linux Foundation; check the
+- **Passing target:** **68%** (the official ICA passing score). Check the
   [official exam page](https://training.linuxfoundation.org/certification/istio-certified-associate-ica/)
   for any updates.
 - **Istio version:** 1.31.x (commands written for 1.31.6)
@@ -24,26 +23,30 @@
 
 **Points per task:**
 
-| Task | Domain | Points |
-| ---- | ------ | ------ |
-| 1 | Installation: install with istioctl | 5 |
-| 2 | Installation: customize with IstioOperator | 7 |
-| 3 | Installation: canary upgrade | 8 |
-| 4 | Traffic: ingress gateway | 5 |
-| 5 | Traffic: request routing by header | 7 |
-| 6 | Traffic: traffic shifting | 7 |
-| 7 | Traffic: external service access | 5 |
-| 8 | Traffic: circuit breaker | 5 |
-| 9 | Traffic: fault injection | 6 |
-| 10 | Security: mesh-wide strict mTLS | 6 |
-| 11 | Security: JWT authentication | 6 |
-| 12 | Security: authorization policy | 7 |
-| 13 | Security: edge TLS | 6 |
-| 14 | Troubleshooting: configuration analysis | 7 |
-| 15 | Troubleshooting: control plane | 6 |
-| 16 | Troubleshooting: data plane | 7 |
+| Task | Domain | Points | Time |
+| ---- | ------ | ------ | ---- |
+| 1 | Installation: install with istioctl | 5 | 5 min |
+| 2 | Installation: customize with IstioOperator | 7 | 7 min |
+| 3 | Installation: canary upgrade | 8 | 8 min |
+| 4 | Traffic: ingress gateway | 5 | 5 min |
+| 5 | Traffic: request routing by header | 7 | 7 min |
+| 6 | Traffic: traffic shifting | 7 | 7 min |
+| 7 | Traffic: external service access | 5 | 6 min |
+| 8 | Traffic: circuit breaker | 5 | 6 min |
+| 9 | Traffic: fault injection | 6 | 7 min |
+| 10 | Security: mesh-wide strict mTLS | 6 | 6 min |
+| 11 | Security: JWT authentication | 6 | 7 min |
+| 12 | Security: authorization policy | 7 | 8 min |
+| 13 | Security: edge TLS | 6 | 7 min |
+| 14 | Troubleshooting: configuration analysis | 7 | 8 min |
+| 15 | Troubleshooting: control plane | 6 | 7 min |
+| 16 | Troubleshooting: data plane (two faults) | 7 | 9 min |
 
 ## Setup
+
+> **Exam environment note:** The kind cluster, Docker, and `istioctl` download
+> are local lab setup only. Helm and GitHub are not available on exam hosts.
+> Run the setup below **before** starting the timer.
 
 Run the following script **before** starting the timer. It creates the kind
 cluster, installs Istio 1.31.6 (demo profile), and deploys the sample
@@ -93,18 +96,32 @@ kubectl wait --for=condition=Ready pod --all -n istio-system --timeout=120s
 # 9. Convenience aliases
 alias k=kubectl
 export do="--dry-run=client -o yaml"
+
+# 10. Store the demo JWT for Task 11 (token is from Istio test fixtures;
+#     the JWKS inline in Task 11 validates it)
+cat > /tmp/demo.jwt <<'JWTEOF'
+eyJhbGciOiJSUzI1NiIsImtpZCI6IkRIRmJwb0lVcXJZOHQyenBBMnFYZkNtcjVWTzVaRXI0UnpIVV8tZW52dlEiLCJ0eXAiOiJKV1QifQ.eyJleHAiOjQ2ODU5ODk3MDAsImZvbyI6ImJhciIsImlhdCI6MTUzMjM4OTcwMCwiaXNzIjoidGVzdGluZ0BzZWN1cmUuaXN0aW8uaW8iLCJzdWIiOiJ0ZXN0aW5nQHNlY3VyZS5pc3Rpby5pbyJ9.CfNnxWP2tcnR9q0vxyxweaF3ovQYHYZl82hAUsn21bwQd9zP7c-LS9qd_vpdLG4Tn1A15NxfCjp5f7QNBUo-KC9PJqYpgGbaXhaGx7bEdFWjcwv3nZzvc7M__ZpaCERdwU7igUmJqYGBYQ51vr2njU9ZimyKkfDe3axcyiBZde7G6dabliUosJvvKOPcKIWPccCgefSj_GNfwIip3-SsFdlR7BtbVUcqR-yv-XOxJ3Uc1MI0tz3uMiiZcyPV7sNCU4KRnemRIMHVOfuvHsU60_GhGbiSFzgPTAa9WTltbnarTbxudb_YEOx12JiwYToeX0DCPb43W1tzIBxgm8NxUg
+JWTEOF
 ```
 
 **Exam rules (simulate the real exam):**
 
-- Allowed references during the exam: [`archive.istio.io/v1.31`](https://archive.istio.io/v1.31/docs/)
+- Allowed references during the exam: [`istio.io/v1.31`](https://istio.io/v1.31/docs/)
   and [`kubernetes.io`](https://kubernetes.io/docs/)
 - Use the `k` alias instead of `kubectl` to save time
-- Target approximately **7 minutes per task**
+- Each task has its own **Time target**; all 16 targets sum to 110 minutes,
+  leaving ~10 minutes for review
 - All tasks run on the same cluster; some tasks build state used in later tasks
   (noted where relevant)
 - For ingress access, use `kubectl port-forward` because kind has no cloud
   load balancer (the `EXTERNAL-IP` will stay `<pending>`)
+
+**How exam hosts work:**
+
+On the real ICA exam each task specifies a host (`Context: host base`, etc.)
+and you `ssh <host>`, complete the task, then `exit` back to `base` before
+the next task. On this kind setup there is no SSH; run everything from your
+workstation. The **Setup** section above is *not part of the exam*.
 
 ---
 
@@ -115,6 +132,9 @@ export do="--dry-run=client -o yaml"
 **Scenario:** Your team has decided to adopt Istio on a new Kubernetes cluster
 using `istioctl`. Install Istio 1.31.6 using the **demo** profile and confirm
 the control plane is healthy.
+
+**Context:** Cluster: `ica` | Namespace: `istio-system`
+**Time target:** 5 min
 
 **Requirements:**
 
@@ -147,6 +167,8 @@ istiod-...                              1/1     Running   0          ...
 
 **Solution:**
 
+**Docs:** [Getting Started](https://istio.io/v1.31/docs/setup/getting-started/) (search: "istioctl install demo profile")
+
 ```bash
 istioctl install --set profile=demo -y
 ```
@@ -175,6 +197,9 @@ both gateways and verbose access logs.
 standard output for aggregation by the logging stack. Additionally, the mesh
 must enforce a 5-second global default HTTP request timeout.
 
+**Context:** Cluster: `ica` | Namespace: `istio-system`
+**Time target:** 7 min
+
 **Requirements:**
 
 - Enable Envoy access logging to `/dev/stdout` mesh-wide via an `IstioOperator`
@@ -199,6 +224,8 @@ Expected output:
 ```text
 accessLogFile: /dev/stdout
 ```
+
+**Docs:** [Install with istioctl / Customizing the installation](https://istio.io/v1.31/docs/setup/install/istioctl/) (search: "IstioOperator meshConfig accessLogFile")
 
 **Solution:**
 
@@ -233,6 +260,9 @@ standard Istio installations). The `apiVersion` must be
 control plane revision `1-31-6` without disrupting running workloads, using a
 canary upgrade strategy.
 
+**Context:** Cluster: `ica` | Namespaces: `istio-system`, `canary-test`
+**Time target:** 8 min
+
 **Prerequisites:** Istio is installed (from Task 1). The `default` namespace
 has sidecar injection via `istio-injection=enabled`.
 
@@ -263,6 +293,8 @@ The pod in `canary-test` should show `istiod-1-31-6-...` as its control plane.
 # Confirm default namespace still uses the original control plane
 istioctl proxy-status | grep default
 ```
+
+**Docs:** [Canary Upgrades](https://istio.io/v1.31/docs/setup/upgrade/canary/) (search: "canary upgrade revision label")
 
 **Solution:**
 
@@ -304,6 +336,9 @@ using the default injector.
 **Scenario:** Expose the bookinfo `productpage` service externally through the
 Istio ingress gateway.
 
+**Context:** Cluster: `ica` | Namespace: `default`
+**Time target:** 5 min
+
 **Prerequisites:** Bookinfo is deployed in the `default` namespace (from setup).
 
 **Requirements:**
@@ -331,6 +366,8 @@ curl -s -o /dev/null -w "%{http_code}" \
 ```
 
 Expected: `200`
+
+**Docs:** [Ingress Gateways](https://istio.io/v1.31/docs/tasks/traffic-management/ingress/ingress-control/) (search: "Gateway VirtualService ingress productpage")
 
 **Solution:**
 
@@ -398,6 +435,9 @@ of users to `reviews-v2`. Users who send the header `end-user: jason` should
 see `reviews-v2` (with ratings); all other users should see `reviews-v1`
 (no ratings).
 
+**Context:** Cluster: `ica` | Namespace: `default`
+**Time target:** 7 min
+
 **Prerequisites:** Bookinfo is deployed in the `default` namespace.
 
 **Requirements:**
@@ -427,6 +467,8 @@ kubectl exec "$SLEEP" -- curl -s \
   http://reviews:9080/reviews/1 | grep '"color"'
 # Expected: "color": "black"
 ```
+
+**Docs:** [Request Routing](https://istio.io/v1.31/docs/tasks/traffic-management/request-routing/) (search: "header-based routing reviews subset DestinationRule")
 
 **Solution:**
 
@@ -488,6 +530,9 @@ undefined and Istio will return a 503.
 **Scenario:** Roll out `reviews-v3` as a canary. Send 20% of traffic to
 `reviews-v3` and 80% to `reviews-v1`.
 
+**Context:** Cluster: `ica` | Namespace: `default`
+**Time target:** 7 min
+
 **Prerequisites:** The `reviews` DestinationRule from Task 5 is applied (or
 apply it again here if needed).
 
@@ -514,6 +559,8 @@ done
 
 You should see roughly 8 responses with `none` (v1) and 2 with `red` (v3).
 Exact counts vary due to randomness.
+
+**Docs:** [Traffic Shifting](https://istio.io/v1.31/docs/tasks/traffic-management/traffic-shifting/) (search: "weighted traffic shifting canary VirtualService")
 
 **Solution:**
 
@@ -573,6 +620,9 @@ but when multiple destinations are listed, each must have an explicit weight.
 service). By default, Istio's demo profile allows outbound traffic, but you
 must register the external service explicitly and enforce a 3-second timeout.
 
+**Context:** Cluster: `ica` | Namespace: `default`
+**Time target:** 6 min
+
 **Requirements:**
 
 - Create a `ServiceEntry` for `httpbin.org` on port 80 (HTTP) and 443 (HTTPS),
@@ -597,6 +647,8 @@ kubectl exec "$SLEEP" -- curl -s http://httpbin.org/get | grep '"url"'
 # A slow endpoint should time out at 3 s
 kubectl exec "$SLEEP" -- curl -sv http://httpbin.org/delay/5 2>&1 | grep -E "upstream|timeout|error" | head -5
 ```
+
+**Docs:** [Accessing External Services](https://istio.io/v1.31/docs/tasks/traffic-management/egress/egress-control/) (search: "ServiceEntry MESH_EXTERNAL DNS resolution timeout")
 
 **Solution:**
 
@@ -652,6 +704,9 @@ VirtualService must list the same host as the ServiceEntry.
 circuit-breaking on the `httpbin` service so that any pod with 1 or more
 consecutive 5xx errors is ejected from the load-balancing pool for 30 seconds.
 
+**Context:** Cluster: `ica` | Namespace: `default`
+**Time target:** 6 min
+
 **Prerequisites:** `httpbin` is deployed in the `default` namespace (from setup).
 
 **Requirements:**
@@ -678,6 +733,8 @@ istioctl proxy-config cluster "$SLEEP" --fqdn httpbin.default.svc.cluster.local 
 
 Expected: JSON block showing `consecutive5xx`, `interval`,
 `baseEjectionTime`, and `maxEjectionPercent` fields.
+
+**Docs:** [Circuit Breaking](https://istio.io/v1.31/docs/tasks/traffic-management/circuit-breaking/) (search: "outlierDetection DestinationRule consecutive5xxErrors")
 
 **Solution:**
 
@@ -715,6 +772,9 @@ failing pod.
 `ratings` backend. Inject a 7-second delay for 50% of requests to `ratings-v1`,
 and an HTTP 500 abort for 10% of requests.
 
+**Context:** Cluster: `ica` | Namespace: `default`
+**Time target:** 7 min
+
 **Prerequisites:** Bookinfo is deployed in the `default` namespace.
 
 **Requirements:**
@@ -744,6 +804,8 @@ done
 
 Expected: a mix of fast `200` responses, delayed (7s+) `200` responses, and
 `500` responses.
+
+**Docs:** [Fault Injection](https://istio.io/v1.31/docs/tasks/traffic-management/fault-injection/) (search: "fault delay abort VirtualService percentage")
 
 **Solution:**
 
@@ -805,6 +867,9 @@ same `fault` block.
 **Scenario:** Harden the mesh by enforcing mutual TLS for all service-to-service
 communication. No plaintext connections should be accepted anywhere in the mesh.
 
+**Context:** Cluster: `ica` | Namespace: `istio-system`
+**Time target:** 6 min
+
 **Requirements:**
 
 - Apply a mesh-wide `PeerAuthentication` policy in the `istio-system` namespace
@@ -840,6 +905,8 @@ istioctl x describe pod "$(kubectl get pod -l app=httpbin -o jsonpath='{.items[0
 ```
 
 Clean up the test namespace afterwards with `kubectl delete namespace legacy`.
+
+**Docs:** [Mutual TLS Migration](https://istio.io/v1.31/docs/tasks/security/authentication/mtls-migration/) (search: "PeerAuthentication STRICT mesh-wide root namespace")
 
 **Solution:**
 
@@ -879,16 +946,18 @@ sidecars.
 valid JWT issued by a trusted authority are accepted. Requests without a token
 must be rejected with HTTP 401/403.
 
+**Context:** Cluster: `ica` | Namespace: `default`
+**Time target:** 7 min
+
 **Requirements:**
 
 - Create a `RequestAuthentication` for `httpbin` in the `default` namespace
-  that validates JWTs from issuer
-  `testing@secure.istio.io` using the JWKS URI
-  `https://raw.githubusercontent.com/istio/istio/release-1.31/security/tools/jwt/samples/jwks.json`
+  that validates JWTs from issuer `testing@secure.istio.io` using an inline
+  JWKS (provided in the solution — no external URL needed on the exam)
 - Create an `AuthorizationPolicy` for `httpbin` with action `DENY` that blocks
   requests where `request.auth.principal` is not set (i.e., no valid token)
 - Verify: requests without a token return 403; requests with the sample token
-  return 200
+  (pre-staged in `/tmp/demo.jwt` by the Setup script) return 200
 
 <details>
 <summary>Verification and Solution</summary>
@@ -903,14 +972,15 @@ kubectl exec "$SLEEP" -- curl -s -o /dev/null -w "%{http_code}" \
   http://httpbin:8000/get
 # Expected: 403
 
-# With sample token (from Istio test fixtures)
-TOKEN=$(kubectl exec "$SLEEP" -- \
-  curl -s https://raw.githubusercontent.com/istio/istio/release-1.31/security/tools/jwt/samples/demo.jwt)
+# With sample token (pre-staged during Setup)
+TOKEN=$(cat /tmp/demo.jwt)
 kubectl exec "$SLEEP" -- curl -s -o /dev/null -w "%{http_code}" \
   -H "Authorization: Bearer $TOKEN" \
   http://httpbin:8000/get
 # Expected: 200
 ```
+
+**Docs:** [Authentication Policy](https://istio.io/v1.31/docs/tasks/security/authentication/authn-policy/) (search: "RequestAuthentication JWT issuer jwks inline")
 
 **Solution:**
 
@@ -927,7 +997,8 @@ spec:
       app: httpbin
   jwtRules:
     - issuer: "testing@secure.istio.io"
-      jwksUri: "https://raw.githubusercontent.com/istio/istio/release-1.31/security/tools/jwt/samples/jwks.json"
+      jwks: |
+        {"keys":[{"e":"AQAB","kid":"DHFbpoIUqrY8t2zpA2qXfCmr5VO5ZEr4RzHU_-envvQ","kty":"RSA","n":"xAE7eB6qugXyCAG3yhh7pkDkT65pHymX-P7KfIupjf59vsdo91bSP9C8H07pSAGQO1MV_xFj9VswgsCg4R6otmg5PV2He95lZdHtOcU5DXIg_pbhLdKXbi66GlVeK6ABZOUW3WYtnNHD-91gVuoeJT_DwtGGcp4ignkgXfkiEm4sw-4sfb4qdt5oLbyVpmW6x9cfa7vs2WTfURiCrBoUqgBo_-4WTiULmmHSGZHOjzwa8WtrtOQGsAFjIbno85jp6MnGGGZPYZbDAa_b3y5u-YpW7ypZrvD8BgtKVjgtQgZhLAGezMt0ua3DRrWnKqTZ0BJ_EyxOGuHJrLsn00fnMQ"}]}
 ---
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
@@ -963,6 +1034,9 @@ Only the `productpage` service account should be allowed to call `reviews`.
 Additionally, only `GET` requests to paths starting with `/reviews` are
 permitted.
 
+**Context:** Cluster: `ica` | Namespace: `default`
+**Time target:** 8 min
+
 **Prerequisites:** Strict mTLS must be active for principal-based policies to
 work. Apply the PeerAuthentication from Task 10 if not already applied.
 
@@ -994,6 +1068,8 @@ kubectl exec "$SLEEP" -- curl -s -o /dev/null -w "%{http_code}" \
   http://productpage:9080/productpage
 # Expected: 200 (productpage -> reviews path is allowed)
 ```
+
+**Docs:** [Authorization Policy](https://istio.io/v1.31/docs/tasks/security/authorization/authz-http/) (search: "AuthorizationPolicy principal ALLOW method path")
 
 **Solution:**
 
@@ -1039,6 +1115,9 @@ deny-by-default: any source not listed is blocked.
 External clients must connect over HTTPS, and the gateway should use a
 certificate stored in a Kubernetes secret.
 
+**Context:** Cluster: `ica` | Namespace: `default` (secret in `istio-system`)
+**Time target:** 7 min
+
 **Prerequisites:** The `bookinfo-gateway` Gateway from Task 4 is applied.
 Istio must be installed and the ingress gateway must be running.
 
@@ -1068,6 +1147,8 @@ curl -s -o /dev/null -w "%{http_code}" \
   https://bookinfo.example.com:8443/productpage
 # Expected: 200
 ```
+
+**Docs:** [Secure Gateways](https://istio.io/v1.31/docs/tasks/traffic-management/ingress/secure-ingress/) (search: "Gateway TLS SIMPLE credentialName secret")
 
 **Solution:**
 
@@ -1126,7 +1207,10 @@ namespace. `kubectl create secret tls` automatically creates `tls.crt` and
 but is getting 503 errors. The VirtualService references a subset that is
 defined incorrectly. Use `istioctl analyze` to find and fix the issue.
 
-**Setup for this task (apply before starting the timer for this task):**
+**Context:** Cluster: `ica` | Namespace: `default`
+**Time target:** 8 min
+
+**Setup (not part of the task):**
 
 ```bash
 # Apply a broken DestinationRule - subset label value is wrong
@@ -1181,6 +1265,8 @@ kubectl exec "$SLEEP" -- curl -s -o /dev/null -w "%{http_code}" \
   http://details:9080/details/0
 # Expected: 200
 ```
+
+**Docs:** [Diagnose with istioctl](https://istio.io/v1.31/docs/ops/diagnostic-tools/istioctl-analyze/) (search: "istioctl analyze subset no healthy upstream")
 
 **Solution:**
 
@@ -1240,7 +1326,10 @@ endpoints, which is exactly this scenario. Ignoring `Warning` level messages
 namespace label, some pods report they are **not** enrolled in the mesh (no
 sidecar). Diagnose and fix the injection issue.
 
-**Setup for this task:**
+**Context:** Cluster: `ica` | Namespace: `injection-test`
+**Time target:** 7 min
+
+**Setup (not part of the task):**
 
 ```bash
 # Create a namespace with injection disabled by mistake
@@ -1283,6 +1372,8 @@ istioctl proxy-status -n injection-test
 # Expected: debug-pod listed and SYNCED
 ```
 
+**Docs:** [Sidecar Injection](https://istio.io/v1.31/docs/setup/additional-setup/sidecar-injection/) (search: "namespace injection label enabled disabled webhook")
+
 **Solution:**
 
 ```bash
@@ -1321,19 +1412,21 @@ Deployments). Note the `-` suffix in `kubectl label` to remove a label.
 ### Task 16 (7 points)
 
 **Scenario:** A service owner reports that requests from `sleep` to `httpbin`
-are failing with 503 "no healthy upstream" errors, even though `httpbin` pods
-are running. Use the `istioctl proxy-config` family of commands to trace the
-xDS configuration and find the root cause.
+are failing with 503 errors even though `httpbin` pods are running. There are
+**two** independent configuration faults. Use `istioctl proxy-config`,
+`istioctl analyze`, and `kubectl` to find and fix both.
 
-**Setup for this task:**
+**Context:** Cluster: `ica` | Namespace: `default`
+**Time target:** 9 min
+
+**Setup (not part of the task):**
 
 ```bash
-# If you completed Task 11, remove its JWT policies first; otherwise httpbin
-# returns 403 for token-less requests and you cannot confirm the fix with a 200
+# Clean up JWT policies from Task 11 so plain requests work
 kubectl delete authorizationpolicy httpbin-require-jwt -n default --ignore-not-found
 kubectl delete requestauthentication httpbin-jwt -n default --ignore-not-found
 
-# Apply a DestinationRule that selects a non-existent subset
+# Fault 1: DestinationRule routes all traffic to a non-existent subset v99
 cat <<'EOF' | kubectl apply -f -
 apiVersion: networking.istio.io/v1
 kind: DestinationRule
@@ -1361,17 +1454,42 @@ spec:
             host: httpbin
             subset: v99
 EOF
+
+# Fault 2: Sidecar resource restricts sleep's egress to port 9080 only;
+# httpbin listens on port 8000 and will be blackholed even after Fault 1 is fixed
+cat <<'EOF' | kubectl apply -f -
+apiVersion: networking.istio.io/v1
+kind: Sidecar
+metadata:
+  name: sleep-restrict
+  namespace: default
+spec:
+  workloadSelector:
+    labels:
+      app: sleep
+  outboundTrafficPolicy:
+    mode: REGISTRY_ONLY
+  egress:
+    - port:
+        number: 9080
+        protocol: HTTP
+      hosts:
+        - "./*"
+    - hosts:
+        - "istio-system/*"
+EOF
 ```
 
 **Requirements:**
 
-- Confirm the error from `sleep`:
-  `curl http://httpbin:8000/get` returns 503
+- Confirm that `curl http://httpbin:8000/get` from `sleep` returns 000 (BlackHoleCluster, exit code 56)
 - Use `istioctl proxy-config cluster` and `istioctl proxy-config endpoint` to
-  identify the empty endpoint set
-- Use `istioctl analyze` to surface the configuration warning
-- Fix the VirtualService to route to the pods directly (remove the broken
-  subset reference) and verify 200 is returned
+  identify the empty endpoint set for subset `v99` (Fault 1)
+- Delete `httpbin-broken` DestinationRule and VirtualService; confirm traffic
+  is **still** broken (Fault 2 remains)
+- Find the second fault using `kubectl get sidecar` and `istioctl proxy-config cluster`
+  (look for `BlackHoleCluster` in `istioctl proxy-config cluster "$SLEEP" | grep BlackHole`)
+- Delete the `sleep-restrict` Sidecar resource and verify 200 is returned
 
 <details>
 <summary>Verification and Solution</summary>
@@ -1383,46 +1501,72 @@ SLEEP=$(kubectl get pod -l app=sleep -o jsonpath='{.items[0].metadata.name}')
 
 kubectl exec "$SLEEP" -- curl -s -o /dev/null -w "%{http_code}" \
   http://httpbin:8000/get
-# Expected after fix: 200
+# Expected after both fixes: 200
 ```
+
+**Docs:** [Diagnose with istioctl](https://istio.io/v1.31/docs/ops/diagnostic-tools/istioctl-analyze/) (search: "proxy-config cluster endpoint BlackHoleCluster Sidecar egress")
 
 **Solution:**
 
 ```bash
 SLEEP=$(kubectl get pod -l app=sleep -o jsonpath='{.items[0].metadata.name}')
 
-# Step 1: Confirm the error
-kubectl exec "$SLEEP" -- curl -v http://httpbin:8000/get 2>&1 | tail -10
+# --- Fix Fault 1: broken subset ---
 
-# Step 2: Check cluster config - look for the v99 subset cluster
+# Step 1: Confirm 503
+kubectl exec "$SLEEP" -- curl -v http://httpbin:8000/get 2>&1 | tail -5
+
+# Step 2: Check cluster config - shows the v99 subset cluster exists
 istioctl proxy-config cluster "$SLEEP" --fqdn httpbin.default.svc.cluster.local
 
-# Step 3: Check endpoints for the broken subset - should be empty
-istioctl proxy-config endpoint "$SLEEP" --cluster "outbound|8000|v99|httpbin.default.svc.cluster.local"
+# Step 3: Check endpoints for the broken subset - should be empty (NC error)
+istioctl proxy-config endpoint "$SLEEP" \
+  --cluster "outbound|8000|v99|httpbin.default.svc.cluster.local"
 
-# Step 4: Analyze
+# Step 4: Analyze confirms the warning
 istioctl analyze -n default
-# Should warn about subset v99 having no matching endpoints
+# Warning: subset v99 has no matching endpoints
 
-# Step 5: Fix - remove the broken VirtualService and DestinationRule
+# Step 5: Remove the broken resources
 kubectl delete virtualservice httpbin-broken -n default
 kubectl delete destinationrule httpbin-broken -n default
 
-# If a DestinationRule for httpbin from Task 8 still exists, that's fine
-# (it uses outlierDetection without a subset reference)
+# Step 6: Test again - still failing (Fault 2)
+kubectl exec "$SLEEP" -- curl -s -o /dev/null -w "%{http_code}" \
+  http://httpbin:8000/get
+# Still 000 (Sidecar REGISTRY_ONLY is blackholing port 8000)
 
-# Step 6: Verify
+# --- Fix Fault 2: Sidecar port restriction ---
+
+# Step 7: Check for Sidecar resources in the namespace
+kubectl get sidecar -n default
+# Shows: sleep-restrict
+
+# Step 8: Inspect - egress only allows port 9080
+kubectl get sidecar sleep-restrict -n default -o yaml
+
+# Step 9: Check cluster config in sleep proxy for BlackHoleCluster
+istioctl proxy-config cluster "$SLEEP" | grep BlackHole
+# Shows BlackHoleCluster (REGISTRY_ONLY Sidecar blocks all unlisted ports)
+
+# Step 10: Delete the Sidecar restriction
+kubectl delete sidecar sleep-restrict -n default
+
+# Step 11: Verify - both faults fixed
 kubectl exec "$SLEEP" -- curl -s -o /dev/null -w "%{http_code}" \
   http://httpbin:8000/get
 # Expected: 200
 ```
 
-**Common mistakes:** `istioctl proxy-config endpoint` is the fastest way to
-confirm an empty upstream. The cluster name format for a subset is
-`outbound|<port>|<subset>|<fqdn>`. When no endpoints exist for a subset, Istio
-returns 503, not 404. Always check both `proxy-config cluster` (shows the
-cluster exists) and `proxy-config endpoint` (shows whether it has healthy
-backends).
+**Common mistakes:** After fixing Fault 1, it is tempting to assume traffic
+will immediately recover; always re-test before closing the ticket. Sidecar
+resources apply at **pod creation** only for injection, but Envoy configuration
+updates are pushed via xDS and take effect within a few seconds of the resource
+change. The cluster name format for a subset is
+`outbound|<port>|<subset>|<fqdn>`. A `BlackHoleCluster` entry in
+`istioctl proxy-config cluster` means `outboundTrafficPolicy.mode: REGISTRY_ONLY`
+is set in the Sidecar and the destination service is not listed in its egress
+rules — the connection is dropped immediately.
 
 </details>
 
@@ -1434,14 +1578,13 @@ Add up the points for each task you completed fully and correctly.
 
 | Score | Rating | Recommendation |
 | ----- | ------ | -------------- |
-| 90-100 | Excellent | Ready for the exam |
-| 75-89 | Good | Review weak domains; redo missed tasks |
-| 60-74 | Fair | Deeper study + lab practice needed |
-| Below 60 | Needs work | Review all domains thoroughly |
+| 85-100 | Ready | Strong preparation; sit the exam |
+| 68-84 | Passing (review) | Likely to pass; revisit weak domains before exam |
+| 55-67 | Not yet | More lab practice needed; re-attempt weak tasks |
+| Below 55 | Review all | Full domain review + lab run-through recommended |
 
-The official ICA passing score is not published. This guide treats **70 points**
-as the target; adjust your expectations as the Linux Foundation may use a
-different threshold.
+The official ICA passing score is **68%** (68 points on this 100-point mock).
+Score your result against that threshold before booking the exam.
 
 ---
 

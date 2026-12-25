@@ -11,7 +11,7 @@
 | Tasks | 16 |
 | Duration | 120 minutes |
 | Total points | 100 (each task has an individual point value) |
-| Passing benchmark | 70% (the official passing score is not published; this guide uses 70% as a working target) |
+| Passing benchmark | **68%** (official ICA passing score) |
 | Istio version | 1.31.x (commands written for 1.31.6) |
 | Kubernetes version | 1.36 (kind cluster named `ica`; see [labs/README.md](../labs/README.md)) |
 | Allowed references | <https://istio.io/> and <https://kubernetes.io/> (bookmarked tabs only; no AI tools) |
@@ -58,7 +58,6 @@ Complete the cluster and tool setup from [labs/README.md](../labs/README.md) bef
 - A running `ica` kind cluster (Kubernetes v1.36)
 - `istioctl` 1.31.6 in your `PATH`
 - `kubectl` with the `ica` context active
-- `helm` v3.x installed
 
 Add the shell shortcuts that also help on exam day:
 
@@ -79,6 +78,9 @@ kubectl -n istio-system wait --for=condition=available deployment/istiod --timeo
 
 Install the **Gateway API CRDs** (required for Task 4):
 
+> **Note**: Gateway API CRD installation uses a GitHub URL and is **not part of the exam** (exam
+> hosts have no internet access to `github.com`). Run this in your local setup only.
+
 ```bash
 kubectl get crd gateways.gateway.networking.k8s.io &>/dev/null || \
   kubectl apply -f \
@@ -90,6 +92,23 @@ Confirm the `istio` GatewayClass is present:
 ```bash
 kubectl get gatewayclass istio
 ```
+
+### Create the demo JWT file
+
+Create a local copy of the Istio demo JWT for use in security tasks (Tasks 10 and 12). This is
+**setup only** — on a real exam the token file would be pre-staged on the exam host.
+
+```bash
+# Download the Istio published demo JWT once and save it locally
+curl -sL \
+  https://raw.githubusercontent.com/istio/istio/release-1.31/security/tools/jwt/samples/demo.jwt \
+  -o /tmp/demo.jwt
+# Confirm it was saved
+test -s /tmp/demo.jwt && echo "demo.jwt ready" || echo "ERROR: download failed"
+```
+
+> **Note**: This download step is **not part of the exam**. The JWT token and its matching public
+> key (JWKS) are inline in the task solutions below so tasks do not depend on GitHub access.
 
 ### Deploy Exam Workloads
 
@@ -280,34 +299,37 @@ kubectl get pods -n shop
 - **Verify everything**: each task has verification steps — run them before moving on.
 - **Copy from docs**: find a YAML example in the Istio docs and adapt it rather than typing from scratch.
 
+> **How exam hosts work**: On the real ICA exam each task specifies a host (`Context: host base`,
+> `Context: host node1`, etc.) and you `ssh <host>` before working and `exit` back to `base`
+> between tasks. On this kind setup there is no `ssh`; run everything directly from your
+> workstation terminal. The Setup section above is **not part of the exam** — the exam environment
+> is pre-configured.
+
 ---
 
 ## Section 1: Domain 1 — Installation, Upgrades & Configuration
 
 ### Task 1 (7 points)
 
-**Scenario**: Your team wants to adopt a Helm-based Istio installation so the configuration is fully
-version-controlled. The mesh must have access logging enabled from the start, and the `istiod` pilot
-container must run with constrained CPU and memory requests.
+**Context**: host `base`, cluster `ica`, namespace `istio-system`
+
+**Time target**: 7 min
+
+**Scenario**: Istio is already running (installed with `istioctl install --set profile=default`).
+Customize the existing installation using an `IstioOperator` overlay — without uninstalling and
+reinstalling. The mesh must emit Envoy access logs and the ingress gateway must have CPU and memory
+resource requests configured.
 
 **Requirements**:
 
-- Add the Istio Helm repository at `https://blob.istio.io/istio-release/charts` with the name `istio`.
-- Install `istio-base` (chart `istio/base`) into namespace `istio-system` with `defaultRevision=default`.
-- Install `istiod` (chart `istio/istiod`) into namespace `istio-system` with:
-  - `meshConfig.accessLogFile` set to `/dev/stdout`
-  - `pilot.resources.requests.cpu` set to `100m`
-  - `pilot.resources.requests.memory` set to `256Mi`
-- Install the ingress gateway (chart `istio/gateway`) into a new namespace `istio-ingress` with the
-  release name `istio-ingress`.
-- Verify that `istiod` is `Running` and that the installed chart versions appear in `helm list -n istio-system`.
-
-> **Note**: If Istio is already installed with `istioctl`, uninstall it first:
->
-> ```bash
-> istioctl uninstall --purge -y
-> kubectl delete ns istio-system --ignore-not-found
-> ```
+- Create an `IstioOperator` overlay file named `/tmp/istio-overlay.yaml` that:
+  - Sets `meshConfig.accessLogFile` to `/dev/stdout`
+  - Sets the ingress gateway component (`istio-ingressgateway`) CPU request to `100m` and memory
+    request to `128Mi`
+- Apply the overlay with `istioctl install -f /tmp/istio-overlay.yaml -y` (Istio merges this
+  overlay into the existing installation).
+- Verify that the `istio` ConfigMap in `istio-system` reflects the `accessLogFile` setting.
+- Verify the ingress gateway Deployment's container resource requests show the new values.
 
 <details>
 <summary>Show Verification, Solution, and Common Mistakes</summary>
@@ -315,59 +337,63 @@ container must run with constrained CPU and memory requests.
 **Verification**:
 
 ```bash
-helm list -n istio-system
-kubectl get pods -n istio-system
-kubectl get pods -n istio-ingress
-# Confirm access log config is set
+# Access logging should be set in the mesh ConfigMap
 kubectl -n istio-system get configmap istio -o jsonpath='{.data.mesh}' | grep accessLogFile
+# Expected: accessLogFile: /dev/stdout
+
+# Ingress gateway resource requests
+kubectl -n istio-system get deployment istio-ingressgateway \
+  -o jsonpath='{.spec.template.spec.containers[0].resources.requests}'
+# Expected: {"cpu":"100m","memory":"128Mi"}
 ```
 
 **Solution**:
 
+```yaml
+# /tmp/istio-overlay.yaml
+apiVersion: install.istio.io/v1alpha1
+kind: IstioOperator
+spec:
+  meshConfig:
+    accessLogFile: /dev/stdout
+  components:
+    ingressGateways:
+    - name: istio-ingressgateway
+      enabled: true
+      k8s:
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+```
+
 ```bash
-# Add the Helm repo (note: not the old GCP URL)
-helm repo add istio https://blob.istio.io/istio-release/charts
-helm repo update
-
-# Install base CRDs first
-kubectl create namespace istio-system
-helm install istio-base istio/base -n istio-system \
-  --set defaultRevision=default \
-  --version 1.31.6 \
-  --create-namespace
-
-# Install istiod with custom values
-helm install istiod istio/istiod -n istio-system \
-  --set meshConfig.accessLogFile=/dev/stdout \
-  --set pilot.resources.requests.cpu=100m \
-  --set pilot.resources.requests.memory=256Mi \
-  --version 1.31.6 \
-  --wait
-
-# Install ingress gateway in its own namespace
-kubectl create namespace istio-ingress
-helm install istio-ingress istio/gateway -n istio-ingress \
-  --version 1.31.6 \
-  --create-namespace \
-  --wait
-
-# Verify
-helm list -n istio-system
-kubectl get pods -n istio-system
+kubectl apply -f /tmp/istio-overlay.yaml --dry-run=client   # preview (optional)
+istioctl install -f /tmp/istio-overlay.yaml -y
+kubectl -n istio-system rollout status deployment/istio-ingressgateway
 ```
 
 **Common mistakes**:
 
-- Using the old GCP-hosted repo URL (`storage.googleapis.com/istio-release/charts`), which no longer
-  serves Istio 1.31 charts. The correct URL is `https://blob.istio.io/istio-release/charts`.
-- Forgetting `--create-namespace` when the namespace does not yet exist.
-- Installing `istiod` before `istio-base`; the base chart installs the CRDs that istiod requires.
-- Using raw byte values for `pilot.resources.requests.memory` instead of a human-readable string like
-  `256Mi`.
+- Including `profile: default` in the overlay; because `istioctl install` merges the overlay on
+  top of the running install, `profile:` is not needed and can cause unintended component changes.
+- Nesting the resource requests under `pilot` instead of the ingress gateway component; `pilot`
+  refers to `istiod`, not the gateway.
+- Forgetting to restart the ingress gateway after changing its resources; `istioctl install`
+  performs a rolling update automatically, but verify with `rollout status`.
+- Using `istioctl manifest generate -f overlay.yaml | kubectl apply -f -` instead of
+  `istioctl install -f overlay.yaml`; `manifest generate` does not apply changes, it only renders
+  them.
+
+**Docs**: [Customizing the installation](https://istio.io/v1.31/docs/setup/additional-setup/customize-installation/) (search: "IstioOperator overlay")
 
 </details>
 
 ### Task 2 (7 points)
+
+**Context**: host `base`, cluster `ica`, namespace `istio-system`
+
+**Time target**: 8 min
 
 **Scenario**: Istio is running with revision `default`. The platform team wants to perform a **canary
 upgrade** to validate a new istiod before migrating all workloads.
@@ -437,9 +463,15 @@ istioctl proxy-status -n shop
   revision (`1-31-upgrade`). Check with `istioctl tag list` and
   `kubectl get pods -n istio-system -l app=istiod --show-labels`.
 
+**Docs**: [Canary Upgrades](https://istio.io/v1.31/docs/setup/upgrade/canary/) (search: "canary upgrade revision tag")
+
 </details>
 
 ### Task 3 (6 points)
+
+**Context**: host `base`, cluster `ica`, namespace `shop`
+
+**Time target**: 5 min
 
 **Scenario**: The `shop` namespace is memory-constrained. To reduce sidecar memory usage, limit each
 proxy's service-discovery scope to only the `shop` namespace and `istio-system` — it should not
@@ -500,6 +532,8 @@ istioctl proxy-config cluster "$SLEEP_POD" -n shop | grep kube-system
 - Omitting `istio-system/*`, which breaks telemetry reporting because sidecar proxies can no longer
   reach the Istio control-plane endpoints.
 
+**Docs**: [Sidecar resource](https://istio.io/v1.31/docs/reference/config/networking/sidecar/) (search: "Sidecar egress hosts")
+
 </details>
 
 ---
@@ -507,6 +541,10 @@ istioctl proxy-config cluster "$SLEEP_POD" -n shop | grep kube-system
 ## Section 2: Domain 2 — Traffic Management
 
 ### Task 4 (6 points)
+
+**Context**: host `base`, cluster `ica`, namespace `shop`
+
+**Time target**: 7 min
 
 **Scenario**: The `shop` platform team wants to gradually migrate httpbin traffic to v2. QA testers
 who send the header `x-version: v2` should always reach v2, while regular users receive an 80/20
@@ -603,9 +641,15 @@ kubectl get gtw,httproute -n shop
 - Confusing the `istio` GatewayClass (Gateway API) with the `selector: istio: ingressgateway`
   pattern used by the classic Istio `networking.istio.io/v1` Gateway resource.
 
+**Docs**: [Gateway API](https://istio.io/v1.31/docs/tasks/traffic-management/ingress/gateway-api/) (search: "Gateway API HTTPRoute")
+
 </details>
 
 ### Task 5 (6 points)
+
+**Context**: host `base`, cluster `ica`, namespace `shop`
+
+**Time target**: 7 min
 
 **Scenario**: The `httpbin` service in `shop` is unstable under high concurrency. Apply circuit
 breaking to protect the upstream pods, then verify it triggers using `fortio`.
@@ -686,9 +730,15 @@ The output will show a mix of `Code 200` and `Code 503` entries. The
 - Applying the DestinationRule to the versioned `httpbin-v1` service instead of the shared
   `httpbin` service; the fortio test targets `httpbin`, not the versioned service.
 
+**Docs**: [Circuit Breaking](https://istio.io/v1.31/docs/tasks/traffic-management/circuit-breaking/) (search: "circuit breaking outlierDetection")
+
 </details>
 
 ### Task 6 (6 points)
+
+**Context**: host `base`, cluster `ica`, namespace `shop`
+
+**Time target**: 6 min
 
 **Scenario**: Before releasing a new version of httpbin, the team wants to simulate degraded
 performance using Istio fault injection to test client resilience.
@@ -771,9 +821,15 @@ kubectl apply -f httpbin-fault.yaml
 - Expecting retries to eliminate all 503s; the fault is injected on the **upstream** side, so each
   retry attempt can still hit the 10% abort rate.
 
+**Docs**: [Fault Injection](https://istio.io/v1.31/docs/tasks/traffic-management/fault-injection/) (search: "fault injection delay abort")
+
 </details>
 
 ### Task 7 (7 points)
+
+**Context**: host `base`, cluster `ica`, namespace `shop`
+
+**Time target**: 8 min
 
 **Scenario**: The `sleep` pod in `shop` must reach `httpbin.org` (an external HTTPS service). The
 team requires **TLS origination**: the application sends plain HTTP to port 80 and the sidecar
@@ -877,9 +933,15 @@ kubectl apply -f httpbin-external-tls.yaml
 - Setting `protocol: HTTPS` on port 80 in the ServiceEntry; keep port 80 as `HTTP` so the sidecar
   can intercept plain HTTP before upgrading.
 
+**Docs**: [Egress TLS Origination](https://istio.io/v1.31/docs/tasks/traffic-management/egress/egress-tls-origination/) (search: "TLS origination ServiceEntry")
+
 </details>
 
 ### Task 8 (5 points)
+
+**Context**: host `base`, cluster `ica`, namespace `shop`
+
+**Time target**: 5 min
 
 **Scenario**: The `shop` team wants a canary traffic shift using Istio sidecar-based routing (not
 Gateway API): send **80%** of requests to httpbin v1 and **20%** to httpbin v2.
@@ -963,9 +1025,15 @@ kubectl apply -f httpbin-traffic-split.yaml
 - Using the full FQDN in one resource but the short name in the other (e.g., `httpbin.shop.svc.cluster.local`
   vs `httpbin`); both resources must reference the same host name string.
 
+**Docs**: [Traffic Shifting](https://istio.io/v1.31/docs/tasks/traffic-management/traffic-shifting/) (search: "VirtualService weight traffic shifting")
+
 </details>
 
 ### Task 9 (5 points)
+
+**Context**: host `base`, cluster `ica`, namespace `istio-system`
+
+**Time target**: 6 min
 
 **Scenario**: The shop platform team wants external HTTPS traffic to terminate at the Istio ingress
 gateway using a self-signed certificate.
@@ -982,16 +1050,12 @@ gateway using a self-signed certificate.
   gateway to the `httpbin` service on port 80.
 - Verify with `curl -k` through a port-forward on port 443.
 
-> **Prerequisite**: This task uses a classic `istio-ingressgateway` in `istio-system` with label
-> `istio: ingressgateway`. After completing Task 1 (Helm install), no such pod exists by default.
-> Install one with Helm before continuing:
+> **Prerequisite**: This task uses the classic `istio-ingressgateway` Deployment in `istio-system`
+> with pod label `istio: ingressgateway`. The Setup installs Istio with `--set profile=default`,
+> which includes this gateway. Confirm it is running before starting:
 >
 > ```bash
-> kubectl get deploy istio-ingressgateway -n istio-system &>/dev/null || \
->   helm install istio-ingressgateway istio/gateway -n istio-system \
->     --set "labels.istio=ingressgateway" \
->     --set "labels.app=istio-ingressgateway" \
->     --version 1.31.6 --wait
+> kubectl get deploy istio-ingressgateway -n istio-system
 > ```
 >
 > Also note: when Gateway API CRDs are installed (Task 4 Setup), the short command
@@ -1082,6 +1146,8 @@ kubectl apply -f shop-tls-gateway.yaml
 - Forgetting to list the gateway in the VirtualService `gateways` field; without it the VS
   applies only to mesh-internal traffic, not to ingress.
 
+**Docs**: [Secure Gateways](https://istio.io/v1.31/docs/tasks/traffic-management/ingress/secure-ingress/) (search: "secure ingress TLS credentialName")
+
 </details>
 
 ---
@@ -1089,6 +1155,10 @@ kubectl apply -f shop-tls-gateway.yaml
 ## Section 3: Domain 3 — Securing Workloads
 
 ### Task 10 (7 points)
+
+**Context**: host `base`, cluster `ica`, namespace `shop`
+
+**Time target**: 7 min
 
 **Scenario**: The `httpbin` service in `shop` must accept only requests accompanied by a valid JWT
 from issuer `testing@secure.istio.io`. Requests without a JWT must be rejected. Among requests with
@@ -1100,7 +1170,8 @@ a valid JWT, only those carrying claim `group=shop-team` may proceed. This task 
 - Create a `RequestAuthentication` named `httpbin-jwt` in the `shop` namespace for workloads with
   label `app: httpbin`:
   - `issuer: "testing@secure.istio.io"`
-  - `jwksUri: "https://raw.githubusercontent.com/istio/istio/release-1.31/security/tools/jwt/samples/jwks.json"`
+  - `jwks:` set to the inline JWKS JSON (see solution below — use the inline `jwks` field, not
+    `jwksUri`, so no network access to `raw.githubusercontent.com` is needed)
 - Create a DENY `AuthorizationPolicy` named `deny-no-jwt` in `shop` for `app: httpbin` that denies
   requests where `notRequestPrincipals: ["*"]` (no valid JWT present).
 - Create an ALLOW `AuthorizationPolicy` named `allow-shop-team` in `shop` for `app: httpbin` that
@@ -1145,7 +1216,7 @@ spec:
       app: httpbin
   jwtRules:
   - issuer: "testing@secure.istio.io"
-    jwksUri: "https://raw.githubusercontent.com/istio/istio/release-1.31/security/tools/jwt/samples/jwks.json"
+    jwks: '{"keys":[{"e":"AQAB","kid":"DHFbpoIUqrY8t2zpA2qXfCmr5VO5ZEr4RzHU_-envvQ","kty":"RSA","n":"xAE7eB6qugXyCAG3yhh7pkDkT65pHymX-P7KfIupjf59vsdo91bSP9C8H07pSAGQO1MV_xFj9VswgsCg4R6otmg5PV2He95lZdHtOcU5DXIg_pbhLdKXbi66GlVeK6ABZOUW3WYtnNHD-91gVuoeJT_DwtGGcp4ignkgXfkiEm4sw-4sfb4qdt5oLbyVpmW6x9cfa7vs2WTfURiCrBoUqgBo_-4WTiULmmHSGZHOjzwa8WtrtOQGsAFjIbno85jp6MnGGGZPYZbDAa_b3y5u-YpW7ypZrvD8BgtKVjgtQgZhLAGezMt0ua3DRrWnKqTZ0BJ_EyxOGuHJrLsn00fnMQ"}]}'
 ---
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
@@ -1200,9 +1271,15 @@ are allowed. A request with a valid JWT and `group=shop-team` passes both checks
 - Writing `request.auth.claims.group` (dot notation); the correct syntax is
   `request.auth.claims[group]` (bracket notation).
 
+**Docs**: [JWT Authentication](https://istio.io/v1.31/docs/tasks/security/authorization/authz-jwt/) (search: "JWT RequestAuthentication AuthorizationPolicy")
+
 </details>
 
 ### Task 11 (6 points)
+
+**Context**: host `base`, cluster `ica`, namespace `shop`
+
+**Time target**: 6 min
 
 **Scenario**: The `shop` namespace must enforce **strict mutual TLS** for all pod-to-pod
 communication. Additionally, the `httpbin` service must accept requests only from the `sleep`
@@ -1291,9 +1368,15 @@ kubectl apply -f shop-mtls-and-authz.yaml
   mesh-wide policy, potentially breaking workloads that have no sidecar in other namespaces.
 - Forgetting that STRICT mode will break any pod in `shop` that does not have an injected sidecar.
 
+**Docs**: [Mutual TLS](https://istio.io/v1.31/docs/tasks/security/authentication/mtls-migration/) (search: "PeerAuthentication STRICT mTLS")
+
 </details>
 
 ### Task 12 (6 points)
+
+**Context**: host `base`, cluster `ica`, namespace `shop`
+
+**Time target**: 6 min
 
 **Scenario**: The `httpbin` application code should receive the authenticated user's identity as
 HTTP headers without having to parse the JWT itself. Configure the proxy to forward specific JWT
@@ -1304,17 +1387,17 @@ claims as request headers.
 - Create a `RequestAuthentication` named `httpbin-jwt-claims` in the `shop` namespace for
   workloads labeled `app: httpbin` with:
   - `issuer: "testing@secure.istio.io"`
-  - `jwksUri: "https://raw.githubusercontent.com/istio/istio/release-1.31/security/tools/jwt/samples/jwks.json"`
+  - `jwks:` set to the inline JWKS JSON (see solution — same public key as Task 10)
   - `outputClaimToHeaders` mapping:
     - Claim `sub` → header `x-jwt-sub`
     - Claim `email` → header `x-jwt-email`
-- Verify that after sending a valid JWT, the headers `x-jwt-sub` and `x-jwt-email` appear in the
+- Verify that after sending a valid JWT, the header `x-jwt-sub` appears in the
   echoed request headers returned by httpbin's `/headers` endpoint.
 
-> **Note**: The Istio release-1.31 demo JWT contains a `sub` claim but no `email` claim. Only
-> `x-jwt-sub` will appear in the response headers when using the demo token. `x-jwt-email` is
-> included here to show the mapping syntax; replace it with a claim your token actually contains.
-> Decode the JWT at <https://jwt.io> to see which claims are present.
+> **Note**: The Istio release-1.31 demo JWT contains a `sub` claim (`testing@secure.istio.io`)
+> but no `email` claim. Only `x-jwt-sub` will appear when using the demo token.
+> `x-jwt-email` is included to show the mapping syntax. Use `TOKEN=$(cat /tmp/demo.jwt)`
+> (created in Setup) for verification.
 
 <details>
 <summary>Show Verification, Solution, and Common Mistakes</summary>
@@ -1324,9 +1407,8 @@ claims as request headers.
 ```bash
 SLEEP_POD=$(kubectl get pod -n shop -l app=sleep -o jsonpath='{.items[0].metadata.name}')
 
-# Fetch the demo JWT (requires internet access from inside the cluster)
-TOKEN=$(kubectl exec -n shop "$SLEEP_POD" -- \
-  curl -s https://raw.githubusercontent.com/istio/istio/release-1.31/security/tools/jwt/samples/demo.jwt)
+# Use the demo JWT created during Setup (no internet access required from inside the cluster)
+TOKEN=$(cat /tmp/demo.jwt)
 
 # Request /headers and confirm claim headers are forwarded
 kubectl exec -n shop "$SLEEP_POD" -- \
@@ -1348,7 +1430,7 @@ spec:
       app: httpbin
   jwtRules:
   - issuer: "testing@secure.istio.io"
-    jwksUri: "https://raw.githubusercontent.com/istio/istio/release-1.31/security/tools/jwt/samples/jwks.json"
+    jwks: '{"keys":[{"e":"AQAB","kid":"DHFbpoIUqrY8t2zpA2qXfCmr5VO5ZEr4RzHU_-envvQ","kty":"RSA","n":"xAE7eB6qugXyCAG3yhh7pkDkT65pHymX-P7KfIupjf59vsdo91bSP9C8H07pSAGQO1MV_xFj9VswgsCg4R6otmg5PV2He95lZdHtOcU5DXIg_pbhLdKXbi66GlVeK6ABZOUW3WYtnNHD-91gVuoeJT_DwtGGcp4ignkgXfkiEm4sw-4sfb4qdt5oLbyVpmW6x9cfa7vs2WTfURiCrBoUqgBo_-4WTiULmmHSGZHOjzwa8WtrtOQGsAFjIbno85jp6MnGGGZPYZbDAa_b3y5u-YpW7ypZrvD8BgtKVjgtQgZhLAGezMt0ua3DRrWnKqTZ0BJ_EyxOGuHJrLsn00fnMQ"}]}'
     outputClaimToHeaders:
     - header: x-jwt-sub
       claim: sub
@@ -1366,13 +1448,19 @@ kubectl apply -f httpbin-jwt-claims.yaml
   to individual headers, while the latter encodes the entire payload as base64 JSON in a single
   header.
 - Specifying a claim that the test JWT does not contain (e.g., `email` may not be present in the
-  demo token); decode the JWT at <https://jwt.io> to verify its claims before writing the resource.
+  demo token); only `x-jwt-sub` will appear when using the Istio demo token.
 - The claim header is added only when the JWT is valid; if a DENY policy blocks unauthenticated
   requests, the header will not appear on unauthenticated test calls.
+
+**Docs**: [JWT Claim Headers](https://istio.io/v1.31/docs/reference/config/security/request_authentication/#JWTRule) (search: "outputClaimToHeaders JWT")
 
 </details>
 
 ### Task 13 (6 points)
+
+**Context**: host `base`, cluster `ica`, namespace `istio-system`
+
+**Time target**: 8 min
 
 **Scenario**: External clients must authenticate to the Istio ingress gateway using a **client
 TLS certificate** (mutual TLS at the edge). The gateway must only admit clients presenting a
@@ -1490,6 +1578,8 @@ kubectl apply -f shop-mtls-gateway.yaml
 - Signing the client certificate with a different CA than the one stored in `ca.crt`; the gateway
   rejects clients signed by an untrusted CA.
 
+**Docs**: [Mutual TLS Ingress](https://istio.io/v1.31/docs/tasks/traffic-management/ingress/secure-ingress/#configure-a-mutual-tls-ingress-gateway) (search: "mutual TLS ingress gateway MUTUAL")
+
 </details>
 
 ---
@@ -1497,6 +1587,10 @@ kubectl apply -f shop-mtls-gateway.yaml
 ## Section 4: Domain 4 — Troubleshooting
 
 ### Task 14 (7 points)
+
+**Context**: host `base`, cluster `ica`, namespace `shop`
+
+**Time target**: 7 min
 
 **Scenario**: A team member applied ingress configuration for the `shop` namespace but traffic is
 not reaching `httpbin`. Apply the broken manifests below, then identify and fix **all** issues
@@ -1605,9 +1699,15 @@ kubectl patch virtualservice broken-vs -n shop --type=json \
 - Assuming `istioctl analyze` catches all issues; some problems (like weight mismatches) are only
   visible at runtime.
 
+**Docs**: [istioctl analyze](https://istio.io/v1.31/docs/reference/commands/istioctl/#istioctl-analyze) (search: "istioctl analyze Gateway selector")
+
 </details>
 
 ### Task 15 (7 points)
+
+**Context**: host `base`, cluster `ica`, namespace `shop`
+
+**Time target**: 7 min
 
 **Scenario**: A new VirtualService was deployed for `httpbin` in `shop` and all traffic is now
 returning 503. Apply the broken manifests, diagnose the root cause using `istioctl proxy-config`,
@@ -1716,9 +1816,15 @@ returns 503 `no healthy upstream`. The `proxy-config cluster` output shows avail
 - Not running `istioctl analyze` first; it would have reported the undefined subset reference
   immediately.
 
+**Docs**: [Troubleshooting](https://istio.io/v1.31/docs/ops/diagnostic-tools/proxy-cmd/) (search: "proxy-config cluster subset 503")
+
 </details>
 
 ### Task 16 (6 points)
+
+**Context**: host `base`, cluster `ica`, namespace `shop`
+
+**Time target**: 7 min
 
 **Scenario**: A `PeerAuthentication` with `STRICT` mode was applied in `shop`. A new workload
 `nginx-nosidecar` was then deployed and is now unreachable **from** sidecar-bearing pods when a
@@ -1881,6 +1987,8 @@ kubectl delete destinationrule nginx-force-mtls -n shop
 - Forgetting to restart the deployment after removing the annotation (Option A); running pods
   retain their original container count until they restart.
 
+**Docs**: [Troubleshooting mTLS](https://istio.io/v1.31/docs/ops/diagnostic-tools/proxy-cmd/#envoy-is-not-ready) (search: "`ISTIO_MUTUAL` DestinationRule sidecar-less")
+
 </details>
 
 ---
@@ -1891,16 +1999,16 @@ Sum the points for every task you completed and verified:
 
 | Score | Percentage | Assessment |
 | ------- | ----------- | ------------ |
-| 90–100 | 90–100% | Excellent — well prepared for the exam |
-| 75–89 | 75–89% | Good — review weak domain(s) and retake |
-| 60–74 | 60–74% | Fair — targeted study and timed practice needed |
-| Below 60 | Below 60% | More preparation required; revisit domain topics and labs |
+| 85–100 | 85–100% | Exam ready — well prepared |
+| 68–84 | 68–84% | Passing range — review the domains where you lost points |
+| 55–67 | 55–67% | Not yet — targeted study on weak domains required |
+| Below 55 | Below 55% | Review all — revisit domain topics, labs, and cheatsheet |
 
-The official ICA passing score is not published. This guide uses **70%** as a working benchmark.
+The official ICA passing score is **68%**.
 
 **Common time sinks in Set 2**:
 
-- Helm repo URL errors (Task 1) — bookmark `https://blob.istio.io/istio-release/charts`
+- IstioOperator overlay pitfalls (Task 1) — do not include `profile:` in an overlay; use `istioctl install -f overlay.yaml`, not `manifest generate`
 - Canary upgrade label conflicts (Task 2) — always remove the old injection label before adding the
   `rev` label
 - Gateway API vs classic Istio Gateway confusion (Task 4 vs Task 9) — different `apiVersion` groups
@@ -1915,7 +2023,7 @@ The official ICA passing score is not published. This guide uses **70%** as a wo
 
 ## Study Recommendations by Score
 
-### Below 60%: Foundation Review
+### Below 55%: Foundation Review
 
 Review all four domains from the beginning:
 
@@ -1933,16 +2041,15 @@ Complete all labs before retaking:
 
 Review the [ICA Cheatsheet](../ICA_CHEATSHEET.md) daily.
 
-### 60–74%: Targeted Study
+### 55–67%: Targeted Study
 
 Focus on the domains where you lost the most points.
 
-**Domain 1 weak points** — Helm install, canary upgrades, Sidecar resources:
+**Domain 1 weak points** — IstioOperator overlays, canary upgrades, Sidecar resources:
 
-- [Installing with Helm](../domains/01-installation-upgrades-configuration/installing-with-helm.md)
-- [Upgrading Istio](../domains/01-installation-upgrades-configuration/upgrading-istio.md)
 - [Customizing Installation](../domains/01-installation-upgrades-configuration/customizing-installation.md)
-- [Lab 02: Install with Helm](../labs/01-installation-upgrades-configuration/lab-02-install-with-helm.md)
+- [Upgrading Istio](../domains/01-installation-upgrades-configuration/upgrading-istio.md)
+- [Lab 04: Customize Installation](../labs/01-installation-upgrades-configuration/lab-04-customize-installation.md)
 - [Lab 05: Canary Upgrade](../labs/01-installation-upgrades-configuration/lab-05-canary-upgrade.md)
 
 **Domain 2 weak points** — Gateway API, circuit breaking, egress, fault injection:
@@ -1975,9 +2082,9 @@ Focus on the domains where you lost the most points.
 - [Lab 17: Troubleshooting Configuration](../labs/04-troubleshooting/lab-17-troubleshooting-configuration.md)
 - [Lab 20: Broken Mesh Challenge](../labs/04-troubleshooting/lab-20-broken-mesh-challenge.md)
 
-### 75–89%: Polish
+### 68–84%: Polish
 
-You are close to exam-ready. Focus on:
+You are in the passing range. Focus on:
 
 - **Speed**: redo all tasks without looking at the solution, using only <https://istio.io/> as a
   reference — simulate real exam conditions.
@@ -1986,7 +2093,7 @@ You are close to exam-ready. Focus on:
   time-intensive tasks.
 - Complete [Mock Exam Set 1](mock-exam-set-1.md) if you have not already.
 
-### 90–100%: Exam Ready
+### 85–100%: Exam Ready
 
 - Verify you can complete all 16 tasks without notes in under 100 minutes.
 - Read the [ICA Cheatsheet](../ICA_CHEATSHEET.md) the morning of the exam.
