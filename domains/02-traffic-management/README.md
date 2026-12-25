@@ -38,8 +38,8 @@ understand when to use each and how to verify traffic flows using `kubectl`, `is
 
 ## Study Resources
 
-- [Istio 1.31 Traffic Management concepts](https://archive.istio.io/v1.31/docs/concepts/traffic-management/)
-- [Istio 1.31 Traffic Management tasks](https://archive.istio.io/v1.31/docs/tasks/traffic-management/)
-- [`networking.istio.io` API reference](https://archive.istio.io/v1.31/docs/reference/config/networking/)
+- [Istio 1.31 Traffic Management concepts](https://istio.io/v1.31/docs/concepts/traffic-management/)
+- [Istio 1.31 Traffic Management tasks](https://istio.io/v1.31/docs/tasks/traffic-management/)
+- [`networking.istio.io` API reference](https://istio.io/v1.31/docs/reference/config/networking/)
 - [Kubernetes Gateway API](https://gateway-api.sigs.k8s.io/)
 - [ICA Cheatsheet](../../ICA_CHEATSHEET.md)

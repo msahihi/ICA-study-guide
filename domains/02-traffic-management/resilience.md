@@ -205,10 +205,10 @@ trafficPolicy:
 > The ICA exam covers the concept; hands-on tasks are more likely to involve basic
 > timeouts, retries, and circuit breaking.
 
-## Practice Example
+## Minimal Example
 
-**Scenario:** Add a 3-second timeout and up to 2 retries on `connect-failure` to the
-`details` service in the bookinfo application.
+Add a 3-second timeout and 2 retries on `connect-failure` or `gateway-error` to the
+`details` service:
 
 ```yaml
 apiVersion: networking.istio.io/v1
@@ -231,14 +231,8 @@ spec:
             subset: v1
 ```
 
-**Explanation:**
-
-- If `details` does not respond within 1 second, the sidecar retries the request (up to 2
-  total attempts). If both attempts fail or the 3-second overall timeout is reached first,
-  the caller receives a `504`.
-- Use `retryOn: "connect-failure,gateway-error"` to retry on network-level errors and
-  gateway-level 5xx errors, without retrying on application 500s (which may not be safe
-  to retry).
+See [Lab 11 — Resilience](../../labs/02-traffic-management/lab-11-resilience.md) for
+circuit-breaking and outlier-detection walkthroughs.
 
 ## Key Points to Remember
 
@@ -251,13 +245,30 @@ spec:
 - Locality failover requires `outlierDetection` — without it, failover never triggers.
 - Use `istioctl proxy-config endpoint` to check whether endpoints are ejected.
 
+## Exam Focus
+
+- **Curriculum:** Traffic Management — configure request timeouts; configure retries; set up circuit breaking with `connectionPool` and `outlierDetection`.
+- **Typical task:** The `ratings` service in namespace `default` is slow. Apply a 3-second timeout and 2 retries on `gateway-error` (1-second per-try timeout) to the `ratings` VirtualService so that callers fail fast.
+- **Fastest approach:**
+  1. `kubectl apply` a VirtualService: `timeout: 3s`, `retries.attempts: 2`, `retries.perTryTimeout: 1s`, `retries.retryOn: "gateway-error"`.
+  2. For circuit breaking: `kubectl apply` a DestinationRule with `trafficPolicy.connectionPool` limits and `trafficPolicy.outlierDetection`.
+  3. Verify timeout: `kubectl exec deploy/sleep -- curl -s -w "\n%{http_code}" -o /dev/null http://ratings:9080/delay/5` → 504.
+  4. Verify circuit breaker overflow stat: `kubectl exec <fortio-pod> -c istio-proxy -- pilot-agent request GET stats | grep pending_overflow`.
+- **Find it in the docs:** [Request Timeouts](https://istio.io/v1.31/docs/tasks/traffic-management/request-timeouts/) (search: "VirtualService timeout"). For circuit breaking: [Circuit Breaking](https://istio.io/v1.31/docs/tasks/traffic-management/circuit-breaking/) (search: "connectionPool").
+- **Common traps:**
+  - Fault injection in the same route as `timeout`/`retries` — the fault filter fires before the router; timeout and retries do not apply to injected faults.
+  - `perTryTimeout` × `attempts` can exceed the top-level `timeout`; the top-level timeout wins and cuts off the last attempt mid-flight.
+  - Circuit-breaker overflow returns 503 with response flag `UO` (not from the application); check `upstream_rq_pending_overflow` to distinguish it from application-level 503s.
+  - `maxEjectionPercent` defaults to 10% — with a single-instance service set it to 100, otherwise the endpoint is never ejected.
+  - Per-cluster stats (such as `upstream_rq_pending_overflow` broken out by cluster) require `proxyStatsMatcher` in the mesh config; without it the stat exists but is aggregated only.
+
 ## Study Resources
 
-- [Istio 1.31 — Request Timeouts task](https://archive.istio.io/v1.31/docs/tasks/traffic-management/request-timeouts/)
-- [Istio 1.31 — Circuit Breaking task](https://archive.istio.io/v1.31/docs/tasks/traffic-management/circuit-breaking/)
-- [Istio 1.31 — Locality Load Balancing failover](https://archive.istio.io/v1.31/docs/tasks/traffic-management/locality-load-balancing/failover/)
-- [DestinationRule API reference](https://archive.istio.io/v1.31/docs/reference/config/networking/destination-rule/)
-- [VirtualService API reference](https://archive.istio.io/v1.31/docs/reference/config/networking/virtual-service/)
+- [Istio 1.31 — Request Timeouts task](https://istio.io/v1.31/docs/tasks/traffic-management/request-timeouts/)
+- [Istio 1.31 — Circuit Breaking task](https://istio.io/v1.31/docs/tasks/traffic-management/circuit-breaking/)
+- [Istio 1.31 — Locality Load Balancing failover](https://istio.io/v1.31/docs/tasks/traffic-management/locality-load-balancing/failover/)
+- [DestinationRule API reference](https://istio.io/v1.31/docs/reference/config/networking/destination-rule/)
+- [VirtualService API reference](https://istio.io/v1.31/docs/reference/config/networking/virtual-service/)
 
 ## Hands-On Practice
 

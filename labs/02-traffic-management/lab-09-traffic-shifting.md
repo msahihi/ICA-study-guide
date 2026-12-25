@@ -18,7 +18,7 @@ By the end of this lab you will be able to:
 
 ## Estimated Time
 
-20 minutes
+30 minutes
 
 ---
 
@@ -348,6 +348,173 @@ DestinationRule so that:
 
 - Deploy `httpbin` from `istio-1.31.6/samples/httpbin/httpbin.yaml`.
 - For testing, run a second Deployment (`httpbin-v2`) with `version: v2` label.
+
+---
+
+## Exam-Style Tasks
+
+### Task 1: Initial canary deployment (5 pts)
+
+In namespace `default`, create DestinationRule `httpbin` with subsets `v1` (label
+`version: v1`) and `v2` (label `version: v2`), and VirtualService `httpbin` routing
+90% of traffic to subset `v1` and 10% to subset `v2`.
+
+**Time target:** 5 min
+
+**Docs:** [Traffic Shifting](https://istio.io/v1.31/docs/tasks/traffic-management/traffic-shifting/) (search: "weighted routing canary")
+
+**Verify:**
+
+```bash
+kubectl get virtualservice httpbin -n default \
+  -o jsonpath='{.spec.http[0].route[*].weight}'
+# Expected: 90 10
+kubectl get destinationrule httpbin -n default \
+  -o jsonpath='{.spec.subsets[*].name}'
+# Expected: v1 v2
+```
+
+<details><summary>Solution</summary>
+
+```bash
+kubectl apply -f - <<EOF
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: httpbin
+  namespace: default
+spec:
+  host: httpbin
+  subsets:
+    - name: v1
+      labels:
+        version: v1
+    - name: v2
+      labels:
+        version: v2
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: httpbin
+  namespace: default
+spec:
+  hosts:
+    - httpbin
+  http:
+    - route:
+        - destination:
+            host: httpbin
+            subset: v1
+          weight: 90
+        - destination:
+            host: httpbin
+            subset: v2
+          weight: 10
+EOF
+```
+
+</details>
+
+### Task 2: Header-based canary with weighted fallback (8 pts)
+
+Create VirtualService `reviews` in namespace `default` so that requests with header
+`x-stage: canary` go 100% to subset `v3`, while all other requests are split 80% to
+`v1` and 20% to `v2`. The DestinationRule `reviews` with subsets `v1`, `v2`, and `v3`
+already exists.
+
+**Time target:** 6 min
+
+**Docs:** [VirtualService reference](https://istio.io/v1.31/docs/reference/config/networking/virtual-service/) (search: "HTTPMatchRequest header weight")
+
+**Verify:**
+
+```bash
+# Canary header always reaches v3
+kubectl exec deploy/sleep -- \
+  curl -s -H "x-stage: canary" http://reviews:9080/reviews/1 | grep '"color": "red"'
+# Expected output contains "color": "red" (v3 uses red stars)
+
+kubectl get virtualservice reviews -n default \
+  -o jsonpath='{.spec.http[0].match[0].headers}'
+# Expected output contains x-stage
+```
+
+<details><summary>Solution</summary>
+
+```bash
+kubectl apply -f - <<EOF
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: reviews
+  namespace: default
+spec:
+  hosts:
+    - reviews
+  http:
+    - match:
+        - headers:
+            x-stage:
+              exact: "canary"
+      route:
+        - destination:
+            host: reviews
+            subset: v3
+          weight: 100
+    - route:
+        - destination:
+            host: reviews
+            subset: v1
+          weight: 80
+        - destination:
+            host: reviews
+            subset: v2
+          weight: 20
+EOF
+```
+
+</details>
+
+### Task 3: Emergency rollback (3 pts)
+
+VirtualService `reviews` in namespace `default` currently routes traffic to multiple
+subsets. Redirect 100% of traffic to subset `v1` with a single `kubectl apply` command.
+
+**Time target:** 3 min
+
+**Docs:** [Traffic Shifting](https://istio.io/v1.31/docs/tasks/traffic-management/traffic-shifting/) (search: "rollback weight 100")
+
+**Verify:**
+
+```bash
+kubectl exec deploy/sleep -- curl -s http://reviews:9080/reviews/1 | grep '"color"' \
+  || echo "Confirmed: v1 response (no color)"
+# Expected: v1 response (no color) printed
+```
+
+<details><summary>Solution</summary>
+
+```bash
+kubectl apply -f - <<EOF
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: reviews
+  namespace: default
+spec:
+  hosts:
+    - reviews
+  http:
+    - route:
+        - destination:
+            host: reviews
+            subset: v1
+          weight: 100
+EOF
+```
+
+</details>
 
 ---
 

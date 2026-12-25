@@ -198,48 +198,40 @@ Or delete the VirtualService entirely if no routing rules are needed:
 kubectl delete virtualservice ratings
 ```
 
-## Practice Example
+## Minimal Example
 
-**Scenario:** Inject a 5-second delay on 100% of requests to the `details` service. Then
-confirm that the bookinfo `productpage` returns within its timeout (or shows an error).
+Inject a 7-second delay on 100% of requests to `ratings` and confirm it is applied by
+the caller's sidecar:
 
 ```yaml
 apiVersion: networking.istio.io/v1
 kind: VirtualService
 metadata:
-  name: details
+  name: ratings
   namespace: default
 spec:
   hosts:
-    - details
+    - ratings
   http:
     - fault:
         delay:
-          fixedDelay: 5s
+          fixedDelay: 7s
           percentage:
             value: 100.0
       route:
         - destination:
-            host: details
+            host: ratings
             subset: v1
 ```
 
-Verify:
-
 ```bash
-# From the sleep pod, time a request to productpage
 kubectl exec deploy/sleep -- \
-  curl -s -w "\nTime: %{time_total}s\n" -o /dev/null \
-  http://productpage:9080/productpage
+  curl -s -w "\nTime: %{time_total}s\n" http://ratings:9080/ratings/1
+# Output: ...  Time: 7.0XXs
 ```
 
-If `productpage` has a 1-second timeout on `details`, it returns `200` with an error
-message in under 1 second. If there is no timeout, the page load takes 5+ seconds.
-
-**Explanation:** The delay is applied by the **calling proxy** (the caller's sidecar,
-e.g., the `sleep` or `productpage` sidecar) before forwarding the request. The
-application (e.g., `details`) sees the delay as network latency — no code changes were
-needed to simulate the failure.
+The fault is applied by the **caller's sidecar** (here: `sleep`). For a full walkthrough
+see [Lab 12 — Fault Injection](../../labs/02-traffic-management/lab-12-fault-injection.md).
 
 ## Key Points to Remember
 
@@ -254,10 +246,26 @@ needed to simulate the failure.
 - Remove faults by deleting the `fault` block from the VirtualService, not by setting the
   percentage to 0.
 
+## Exam Focus
+
+- **Curriculum:** Traffic management — fault injection with delay and abort.
+- **Typical task:** Inject a 7-second delay on all requests to `ratings` in namespace `default`, then confirm that the `reviews` VirtualService with a 2.5-second timeout returns 504.
+- **Fastest approach:**
+  1. Apply a VirtualService for `ratings` with `fault.delay.fixedDelay: 7s` and `percentage.value: 100.0`.
+  2. Measure: `kubectl exec deploy/sleep -- curl -s -w "\nTime: %{time_total}s, Code: %{http_code}\n" -o /dev/null http://ratings:9080/ratings/1`.
+  3. To trigger a timeout: set `timeout` on the **calling** service's VirtualService, not on the VirtualService that holds the fault.
+- **Find it in the docs:** [Fault Injection](https://istio.io/v1.31/docs/tasks/traffic-management/fault-injection/) (search: "fault injection delay abort")
+- **Common traps:**
+  - The fault is applied by the **caller's sidecar**, not the destination sidecar.
+  - Retries and timeout in the **same** VirtualService route as the fault do **not** fire on injected faults — the fault filter runs before the router.
+  - To trigger a 504 with fault injection, put the timeout on the **calling** service's VirtualService, not on the VirtualService that holds the fault.
+  - Use `percentage.value` (float, e.g. `100.0`), not the deprecated `percent` (integer).
+  - Both a `fault` block and a `route` block are required in the same HTTP rule.
+
 ## Study Resources
 
-- [Istio 1.31 — Fault Injection task](https://archive.istio.io/v1.31/docs/tasks/traffic-management/fault-injection/)
-- [VirtualService API reference — HTTPFaultInjection](https://archive.istio.io/v1.31/docs/reference/config/networking/virtual-service/#HTTPFaultInjection)
+- [Istio 1.31 — Fault Injection task](https://istio.io/v1.31/docs/tasks/traffic-management/fault-injection/)
+- [VirtualService API reference — HTTPFaultInjection](https://istio.io/v1.31/docs/reference/config/networking/virtual-service/#HTTPFaultInjection)
 
 ## Hands-On Practice
 

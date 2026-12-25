@@ -262,30 +262,70 @@ The secret is referenced directly in `certificateRefs` and must be in the same n
 Gateway (or allowed by a `ReferenceGrant`). The Gateway API uses `Terminate` for what Istio calls
 `SIMPLE` or `MUTUAL`, and `Passthrough` for `PASSTHROUGH`.
 
-## Practice Example
+## Minimal Example
 
-Create a SIMPLE TLS ingress for httpbin:
+Create a SIMPLE TLS ingress for `httpbin.example.com` (assumes cert files already exist):
 
 ```bash
-# Create the cert secret
+# Create TLS secret in gateway namespace
 kubectl create secret tls httpbin-tls \
-  --cert=certs/httpbin.example.com.crt \
-  --key=certs/httpbin.example.com.key \
+  --cert=httpbin.example.com.crt \
+  --key=httpbin.example.com.key \
   -n istio-system
 
-# Apply the Gateway and VirtualService
-kubectl apply -f gateway-simple-tls.yaml
-kubectl apply -f vs-httpbin.yaml
+# Apply Gateway with SIMPLE TLS and a VirtualService
+kubectl apply -f - <<'EOF'
+apiVersion: networking.istio.io/v1
+kind: Gateway
+metadata:
+  name: httpbin-gateway
+  namespace: istio-system
+spec:
+  selector:
+    istio: ingressgateway
+  servers:
+  - port:
+      number: 443
+      name: https
+      protocol: HTTPS
+    hosts:
+    - "httpbin.example.com"
+    tls:
+      mode: SIMPLE
+      credentialName: httpbin-tls
+EOF
 
 # Test
-curl -v --resolve "httpbin.example.com:443:$INGRESS_HOST" \
-  --cacert certs/example.com.crt \
+curl --resolve "httpbin.example.com:443:$INGRESS_HOST" \
+  --cacert example.com.crt \
   "https://httpbin.example.com/status/200"
 ```
 
-**Explanation:** The Gateway resource tells the ingress gateway to terminate TLS on port 443 using
-the certificate stored in the `httpbin-tls` secret. The `VirtualService` routes matching traffic
-to the httpbin backend.
+See [Lab 16 — Edge TLS](../../labs/03-securing-workloads/lab-16-edge-tls.md) for the full walkthrough
+including cert generation, MUTUAL TLS, HTTPS redirect, and curl test commands.
+
+## Exam Focus
+
+- **Curriculum:** Securing Workloads — Securing ingress gateways with SIMPLE and MUTUAL TLS using
+  `credentialName`.
+- **Typical task:** "Configure the ingress gateway to terminate TLS on port 443 for host
+  `api.example.com` using cert files `/tmp/certs/api.crt` and `/tmp/certs/api.key`."
+- **Fastest approach:**
+  1. `kubectl create secret tls <name> --cert=<crt> --key=<key> -n istio-system`
+  2. `kubectl apply` the `Gateway` with `mode: SIMPLE`, `credentialName: <name>`.
+  3. `kubectl apply` the `VirtualService` routing the hostname to the backend.
+  4. `curl --resolve <host>:443:<IP> --cacert <ca.crt> https://<host>/...` to verify.
+- **Find it in the docs:** [Istio 1.31 — Secure Gateways task](https://istio.io/v1.31/docs/tasks/traffic-management/ingress/secure-ingress/)
+  (search: "secure ingress gateway").
+- **Common traps:**
+  - The TLS secret **must be in the gateway's namespace** (`istio-system` for the default gateway),
+    not in the application namespace.
+  - For **MUTUAL TLS**, use `kubectl create secret generic` (not `tls`) to include `ca.crt` for
+    client certificate verification.
+  - Omitting `-extfile subjectAltName=DNS:...` when creating certs with `openssl` causes modern
+    clients to reject the certificate with a hostname mismatch error.
+  - `credentialName` is case-sensitive and must exactly match the Kubernetes secret name.
+  - Without `--resolve <host>:<port>:<IP>` or real DNS, `curl` cannot reach the gateway by hostname.
 
 ## Key Points to Remember
 

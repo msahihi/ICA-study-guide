@@ -210,9 +210,9 @@ jwtRules:
   forwardOriginalToken: true
 ```
 
-## Practice Example
+## Minimal Example
 
-Apply a `RequestAuthentication` policy, then test behaviour with and without a token:
+Apply a `RequestAuthentication` policy and confirm the gotcha (no token → still 200):
 
 ```yaml
 apiVersion: security.istio.io/v1
@@ -230,18 +230,16 @@ spec:
 ```
 
 ```bash
-# No token — expect 200 (RequestAuthentication alone does NOT block this)
+# No token — still 200 (key gotcha: RequestAuthentication alone does NOT block this)
 kubectl exec -n foo curl -- \
   curl http://httpbin.foo:8000/ip -s -o /dev/null -w "%{http_code}\n"
-
-# Invalid token — expect 401
+# Invalid token — 401
 kubectl exec -n foo curl -- \
-  curl http://httpbin.foo:8000/ip -s \
-  -H "Authorization: Bearer invalid.token.here" -o /dev/null -w "%{http_code}\n"
+  curl http://httpbin.foo:8000/ip -s -o /dev/null \
+  -H "Authorization: Bearer invalid.token.here" -w "%{http_code}\n"
 ```
 
-**Explanation:** The first request succeeds because `RequestAuthentication` only acts on tokens
-that are present. The second request fails because the signature is invalid.
+For a full walkthrough see [Lab 14 — JWT Authentication](../../labs/03-securing-workloads/lab-14-jwt-authentication.md).
 
 ## Key Points to Remember
 
@@ -256,6 +254,22 @@ that are present. The second request fails because the signature is invalid.
 - `scope` and `permission` claims are always whitespace-split. Other claims need `spaceDelimitedClaims`.
 - Use `fromHeaders` to accept tokens from non-standard headers.
 - `forwardOriginalToken: true` passes the original token to the upstream service.
+
+## Exam Focus
+
+- **Curriculum:** Securing workloads — configure request authentication with JWT.
+- **Typical task:** Apply a `RequestAuthentication` to `httpbin` in namespace `foo` using issuer `testing@secure.istio.io` with inline `jwks`. Then add an `AuthorizationPolicy` requiring `requestPrincipals: ["*"]` and confirm that requests with no token return 403.
+- **Fastest approach:**
+  1. Apply `RequestAuthentication` with `issuer` and `jwks` (inline, for exam env).
+  2. Apply `AuthorizationPolicy` with `action: ALLOW` and `requestPrincipals: ["*"]` (or the DENY equivalent with `notRequestPrincipals: ["*"]`).
+  3. Test: no token → 403; `Authorization: Bearer <token>` → 200; invalid token → 401.
+- **Find it in the docs:** [Authorization with JWT](https://istio.io/v1.31/docs/tasks/security/authorization/authz-jwt/) (search: "RequestAuthentication JWT")
+- **Common traps:**
+  - `RequestAuthentication` alone does **not** block requests with no token (they return 200).
+  - To require a JWT, pair it with an `AuthorizationPolicy` checking `requestPrincipals` or `notRequestPrincipals`.
+  - Invalid token → **401**; missing token (after adding an AuthorizationPolicy) → **403**.
+  - Request principal format is `<iss>/<sub>`, not just `<iss>`.
+  - On exam hosts `raw.githubusercontent.com` is not reachable; use the inline `jwks` field instead of `jwksUri`.
 
 ## Study Resources
 

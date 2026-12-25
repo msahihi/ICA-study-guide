@@ -16,11 +16,11 @@ By the end of this lab you will be able to:
 - Istio not currently installed (clean cluster or run cleanup from Lab 03).
 - `istioctl` 1.31.6 on your PATH.
 - Istio version: **1.31.6**.
-- Approximately 20 minutes.
+- Approximately 35 minutes.
 
 ## Estimated Time
 
-20 minutes.
+35 minutes.
 
 ---
 
@@ -251,6 +251,140 @@ istioctl install -f ci-install.yaml --skip-confirmation
 
 kubectl get deployment istiod -n istio-system
 # READY column should show 2/2
+```
+
+</details>
+
+---
+
+## Exam-Style Tasks
+
+### Task 1: Generate a customized manifest (5 pts)
+
+On host `base`, using `istioctl manifest generate`, output the Kubernetes resources for the
+`minimal` profile with `meshConfig.accessLogFile` set to `/dev/stdout`. Save the output to
+`/tmp/lab04-manifest.yaml`. Do not apply any resources to the cluster.
+
+**Time target:** 4 min
+
+**Docs:** [Customize Installation](https://istio.io/v1.31/docs/setup/additional-setup/customize-installation/) (search: "manifest generate profile")
+
+**Verify:**
+
+```bash
+grep "^kind: Deployment" /tmp/lab04-manifest.yaml
+# Expected: kind: Deployment (istiod only; no gateway Deployments for minimal profile)
+
+grep "^  name: istio-ingressgateway" /tmp/lab04-manifest.yaml
+# Expected: no output (minimal profile has no ingress gateway)
+```
+
+<details>
+<summary>Solution</summary>
+
+```bash
+istioctl manifest generate \
+  --set profile=minimal \
+  --set meshConfig.accessLogFile=/dev/stdout \
+  > /tmp/lab04-manifest.yaml
+```
+
+</details>
+
+### Task 2: Enable distributed tracing on the running installation (8 pts)
+
+On host `base`, the running Istio installation in `istio-system` does not have distributed
+tracing enabled. Create `/tmp/trace-overlay.yaml` and apply it to enable
+`meshConfig.enableTracing: true` with tracing sampling set to `100.0`. Do not change any other
+configuration.
+
+After this task: `meshConfig.enableTracing=true` and `defaultConfig.tracing.sampling=100.0` are
+active in the mesh configuration.
+
+**Time target:** 6 min
+
+**Docs:** [Customize Installation](https://istio.io/v1.31/docs/setup/additional-setup/customize-installation/) (search: "meshConfig enableTracing")
+
+**Verify:**
+
+```bash
+kubectl get cm istio -n istio-system -o yaml | grep "enableTracing"
+# Expected: enableTracing: true
+
+kubectl get cm istio -n istio-system -o yaml | grep "sampling"
+# Expected: contains 100 or 100.0
+```
+
+<details>
+<summary>Solution</summary>
+
+```yaml
+# /tmp/trace-overlay.yaml
+apiVersion: install.istio.io/v1alpha1
+kind: IstioOperator
+metadata:
+  name: control-plane
+  namespace: istio-system
+spec:
+  meshConfig:
+    enableTracing: true
+    defaultConfig:
+      tracing:
+        sampling: 100.0
+```
+
+```bash
+istioctl install -f /tmp/trace-overlay.yaml --skip-confirmation
+kubectl get cm istio -n istio-system -o yaml | grep -A 2 "enableTracing"
+```
+
+</details>
+
+### Task 3: Add a third ingress gateway (7 pts)
+
+On host `base`, add a new ingress gateway named `istio-ingressgateway-stage` to namespace
+`istio-system`. Use an `IstioOperator` with `profile: empty` so the existing control plane and
+other gateways are not modified. The gateway pod must carry label `istio: ingressgateway-stage`.
+
+After this task: a Deployment and Service named `istio-ingressgateway-stage` exist in `istio-system`.
+
+**Time target:** 6 min
+
+**Docs:** [Customize Installation](https://istio.io/v1.31/docs/setup/additional-setup/customize-installation/) (search: "multiple gateways profile empty")
+
+**Verify:**
+
+```bash
+kubectl get pods -n istio-system -l istio=ingressgateway-stage
+# Expected: NAME ... READY 1/1  STATUS Running
+
+kubectl get svc istio-ingressgateway-stage -n istio-system
+# Expected: service exists
+```
+
+<details>
+<summary>Solution</summary>
+
+```yaml
+# /tmp/stage-gateway.yaml
+apiVersion: install.istio.io/v1alpha1
+kind: IstioOperator
+metadata:
+  name: stage-gateway
+spec:
+  profile: empty
+  components:
+    ingressGateways:
+      - name: istio-ingressgateway-stage
+        namespace: istio-system
+        enabled: true
+        label:
+          istio: ingressgateway-stage
+```
+
+```bash
+istioctl install -f /tmp/stage-gateway.yaml --skip-confirmation
+kubectl get pods -n istio-system -l istio=ingressgateway-stage
 ```
 
 </details>

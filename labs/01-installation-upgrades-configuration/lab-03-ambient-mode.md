@@ -20,7 +20,7 @@ By the end of this lab you will be able to:
 
 ## Estimated Time
 
-25 minutes.
+40 minutes.
 
 ---
 
@@ -279,6 +279,94 @@ istioctl ztunnel-config workload | grep testing
 # Verify production: has sidecar injected (2/2 READY)
 kubectl get pods -n production -l app=sleep
 # Expected: sleep-... 2/2 Running
+```
+
+</details>
+
+---
+
+## Exam-Style Tasks
+
+The tasks below run against the cluster state at the end of Part 5: Istio ambient installed,
+`default` namespace enrolled in ambient with `httpbin` and `sleep` running, waypoint deployed
+in `default`. Tasks are independent and use fresh namespace names where new resources are created.
+
+### Task 1: Enroll a new namespace in ambient mode (4 pts)
+
+Create namespace `ambient-verify` and enroll it in the ambient mesh.
+Confirm the namespace label is correctly set.
+
+**Time target:** 4 min
+
+**Docs:** [Ambient Getting Started](https://istio.io/v1.31/docs/ambient/getting-started/) (search: `ambient mode namespace label`)
+
+**Verify:**
+
+```bash
+kubectl get namespace ambient-verify --show-labels | grep "istio.io/dataplane-mode=ambient"
+# Expected: ambient-verify  Active  ... istio.io/dataplane-mode=ambient ...
+```
+
+<details><summary>Solution</summary>
+
+```bash
+kubectl create namespace ambient-verify
+kubectl label namespace ambient-verify istio.io/dataplane-mode=ambient
+kubectl get namespace ambient-verify --show-labels
+```
+
+</details>
+
+### Task 2: Confirm httpbin is enrolled in ambient mode (3 pts)
+
+Verify that the `httpbin` pod in the `default` namespace is enrolled in the ambient mesh.
+Use `istioctl ztunnel-config workload` and confirm `PROTOCOL=HBONE` for `httpbin`.
+
+**Time target:** 4 min
+
+**Docs:** [Verify ambient mode](https://istio.io/v1.31/docs/ambient/getting-started/) (search: `ztunnel-config workload HBONE`)
+
+**Verify:**
+
+```bash
+istioctl ztunnel-config workload | grep "^default.*httpbin"
+# Expected: default  httpbin-...  ...  HBONE
+```
+
+<details><summary>Solution</summary>
+
+```bash
+istioctl ztunnel-config workload | grep default
+# Confirm the httpbin pod row shows PROTOCOL=HBONE
+```
+
+</details>
+
+### Task 3: Deploy a waypoint in a new namespace (3 pts)
+
+Create namespace `waypoint-test`, enroll it in ambient mode, and deploy a waypoint proxy for
+the namespace using `istioctl waypoint apply`. Verify the waypoint `Gateway` resource exists
+in `waypoint-test`.
+
+**Time target:** 5 min
+
+**Docs:** [Waypoint proxies](https://istio.io/v1.31/docs/ambient/usage/waypoint/) (search: `istioctl waypoint apply`)
+
+**Verify:**
+
+```bash
+kubectl get gateway.gateway.networking.k8s.io -n waypoint-test
+# Expected: NAME=waypoint  CLASS=istio-waypoint  PROGRAMMED=True
+```
+
+<details><summary>Solution</summary>
+
+```bash
+kubectl create namespace waypoint-test
+kubectl label namespace waypoint-test istio.io/dataplane-mode=ambient
+istioctl waypoint apply --enroll-namespace --namespace waypoint-test
+kubectl get gateway.gateway.networking.k8s.io -n waypoint-test
+kubectl get pods -n waypoint-test -l gateway.istio.io/managed=istio.io-mesh-controller
 ```
 
 </details>

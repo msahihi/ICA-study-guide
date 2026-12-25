@@ -217,35 +217,27 @@ istioctl upgrade --skip-confirmation   # "upgrade" to 1.30.10
 
 ---
 
-## Practice Example
+## Minimal Example
 
-**Task:** Perform a canary upgrade from Istio 1.30.10 to 1.31.6, migrate one namespace, and
-remove the old control plane.
+Canary upgrade from 1.30.10 to 1.31.6, one namespace:
 
 ```bash
-# 1. Pre-check with new binary
+# Pre-check with new binary
 istioctl x precheck
 
-# 2. Install 1.31.6 alongside 1.30.10
+# Install 1.31.6 alongside existing 1.30.10 revision
 istioctl install --set revision=1-31-6 --skip-confirmation
 
-# 3. Confirm both control planes exist
-kubectl get pods -n istio-system -l app=istiod
-
-# 4. Migrate the default namespace
+# Migrate the default namespace (- removes the old label)
 kubectl label namespace default istio-injection- istio.io/rev=1-31-6
 kubectl rollout restart deployment -n default
 
-# 5. Verify proxy versions
+# Verify new proxies, then remove old control plane
 istioctl proxy-status --revision=1-31-6
-
-# 6. Remove old control plane
 istioctl uninstall --revision 1-30-10 -y
 ```
 
-**Explanation:** The double-dash in `istio-injection-` removes the label (Kubernetes label removal
-syntax). Both control planes run simultaneously during migration. The old `istiod-1-30-10` pod and
-its webhook are removed only after all workloads are migrated.
+See [Lab 05 — Canary Upgrade](../../labs/01-installation-upgrades-configuration/lab-05-canary-upgrade.md) for a full walkthrough.
 
 ---
 
@@ -259,6 +251,26 @@ its webhook are removed only after all workloads are migrated.
 - `istioctl tag set` creates stable labels so you don't hard-code version strings in namespaces.
 - `istioctl x precheck` must pass before any upgrade.
 - In-place upgrade requires the installed version to be at most one minor version behind the target.
+
+---
+
+## Exam Focus
+
+- **Curriculum:** Domain 1 — "Manage and upgrade Istio"; canary and in-place upgrade strategies.
+- **Typical task:** On host `base`, install Istio 1.31.6 alongside the running 1.30.10 control plane using revision `1-31-6`. Migrate namespace `app-ns` to the new revision and verify that all pods report proxy version `1.31.6`.
+- **Fastest approach:**
+  1. `istioctl install --set revision=1-31-6 --skip-confirmation`
+  2. `kubectl label namespace app-ns istio-injection- istio.io/rev=1-31-6`
+  3. `kubectl rollout restart deployment -n app-ns`
+  4. `istioctl proxy-status --revision=1-31-6` — confirm all pods show `1.31.6`
+  5. `istioctl uninstall --revision 1-30-10 -y` (only after all namespaces migrated)
+- **Find it in the docs:** [Canary Upgrades](https://istio.io/v1.31/docs/setup/upgrade/canary/) (search: "canary upgrade revision").
+- **Common traps:**
+  - Revision names use dashes, not dots: `1-31-6`, not `1.31.6` (dots are not valid in Kubernetes label values).
+  - `istio-injection=enabled` takes precedence over `istio.io/rev`; remove it before labeling with a revision (`kubectl label ns <ns> istio-injection-`).
+  - After relabeling a namespace, pods must be restarted (`kubectl rollout restart deployment`) to pick up the new proxy.
+  - `istioctl proxy-status` without `--revision` queries the control plane behind the `default` tag, which may not be the new one; always use `--revision=<rev>` during a canary.
+  - Removing the old revision before all namespaces are migrated leaves orphaned pods pointing at a deleted control plane.
 
 ---
 

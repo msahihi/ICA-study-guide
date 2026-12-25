@@ -153,29 +153,26 @@ After labeling, restart pods to remove the sidecar. The ambient ztunnel takes ov
 
 ---
 
-## Practice Example
+## Minimal Example
 
-**Task:** Enable sidecar injection on the `default` namespace and verify a pod gets an Envoy
-sidecar.
+Enable sidecar injection and confirm the proxy is present:
 
 ```bash
-# 1. Label the namespace
 kubectl label namespace default istio-injection=enabled
-
-# 2. Deploy a test pod
 kubectl run sleep --image=curlimages/curl --restart=Never -- sleep infinity
-
-# 3. Confirm injection (2/2 READY = sidecar injected)
 kubectl get pod sleep
+# READY shows 2/2: application + istio-proxy
 ```
 
-**Explanation:** The READY column shows `2/2`, confirming that `istio-proxy` was injected.
-Without the namespace label, only `1/1` would appear.
+For ambient mode, enroll a namespace without restarting pods:
 
-> **Note:** On Kubernetes 1.29+ Istio 1.31 deploys `istio-proxy` as a *native sidecar init
-> container* (init container with `restartPolicy: Always`). The jsonpath command
-> `{.spec.containers[*].name}` only returns the application name; use the `2/2` READY count
-> to verify injection.
+```bash
+kubectl label namespace default istio.io/dataplane-mode=ambient
+istioctl ztunnel-config workload
+# PROTOCOL=HBONE confirms ambient enrollment
+```
+
+See [Lab 01 — Install with istioctl](../../labs/01-installation-upgrades-configuration/lab-01-install-with-istioctl.md) and [Lab 03 — Ambient Mode](../../labs/01-installation-upgrades-configuration/lab-03-ambient-mode.md).
 
 ---
 
@@ -187,6 +184,27 @@ Without the namespace label, only `1/1` would appear.
 - The `ambient` profile installs istiod, CNI, and ztunnel.
 - Namespace enrollment in ambient: `kubectl label namespace <ns> istio.io/dataplane-mode=ambient`.
 - Sidecar injection is controlled by both the namespace label and the pod annotation.
+
+---
+
+## Exam Focus
+
+- **Curriculum:** Understand and configure sidecar injection; understand ambient mode components (ztunnel, waypoint); enroll namespaces in ambient mode.
+- **Typical task:** "Enable sidecar injection for namespace `staging`. Confirm that all Pods in `staging` show `2/2` READY after restart."
+- **Fastest approach (sidecar):**
+  1. `kubectl label namespace staging istio-injection=enabled`
+  2. `kubectl rollout restart deployment -n staging`
+  3. `kubectl get pods -n staging` (check `2/2` READY)
+- **Fastest approach (ambient):**
+  1. `kubectl label namespace staging istio.io/dataplane-mode=ambient`
+  2. `istioctl ztunnel-config workload` (no restart needed; confirm `PROTOCOL=HBONE`)
+- **Find it in the docs:** [Automatic sidecar injection](https://istio.io/v1.31/docs/setup/additional-setup/sidecar-injection/) (search: `sidecar injection`); [Ambient Getting Started](https://istio.io/v1.31/docs/ambient/getting-started/) (search: `ambient mode`).
+- **Common traps:**
+  - Existing pods are **not** injected when you add the namespace label; you must restart them (`kubectl rollout restart deployment -n <ns>`).
+  - On Kubernetes 1.29+, `{.spec.containers[*].name}` returns only the app name because `istio-proxy` is a native sidecar init container; always use `2/2` READY to confirm injection.
+  - `istioctl ztunnel-config workload` uses `workload` (singular), not `workloads`; the command lists all namespaces and does not support `-n`.
+  - ztunnel only handles Layer 4 (mTLS, L4 authz); for HTTP-layer features (retries, JWT validation, fault injection) you must deploy a waypoint.
+  - Both modes can coexist in the same cluster; a namespace can be in sidecar mode while another is in ambient mode.
 
 ---
 

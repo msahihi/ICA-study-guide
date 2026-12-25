@@ -42,147 +42,9 @@ This sends 80% of traffic to `v1` and 20% to `v2`. Istio enforces these ratios a
 proxy level, so the split is accurate across many requests regardless of the number of
 replicas for each version.
 
-### Canary Deployment Pattern
-
-A **canary deployment** introduces a new version to a small percentage of real traffic.
-Once confidence is established, the weight shifts gradually until 100% goes to the new
-version.
-
-**Step 1 — Define subsets:**
-
-```yaml
-apiVersion: networking.istio.io/v1
-kind: DestinationRule
-metadata:
-  name: reviews
-  namespace: default
-spec:
-  host: reviews
-  subsets:
-    - name: v1
-      labels:
-        version: v1
-    - name: v2
-      labels:
-        version: v2
-```
-
-**Step 2 — Start with 100% on v1:**
-
-```yaml
-apiVersion: networking.istio.io/v1
-kind: VirtualService
-metadata:
-  name: reviews
-  namespace: default
-spec:
-  hosts:
-    - reviews
-  http:
-    - route:
-        - destination:
-            host: reviews
-            subset: v1
-          weight: 100
-```
-
-**Step 3 — Shift 10% to v2:**
-
-```bash
-kubectl apply -f - <<EOF
-apiVersion: networking.istio.io/v1
-kind: VirtualService
-metadata:
-  name: reviews
-  namespace: default
-spec:
-  hosts:
-    - reviews
-  http:
-    - route:
-        - destination:
-            host: reviews
-            subset: v1
-          weight: 90
-        - destination:
-            host: reviews
-            subset: v2
-          weight: 10
-EOF
-```
-
-**Step 4 — Complete the rollout (100% to v2):**
-
-```bash
-kubectl apply -f - <<EOF
-apiVersion: networking.istio.io/v1
-kind: VirtualService
-metadata:
-  name: reviews
-  namespace: default
-spec:
-  hosts:
-    - reviews
-  http:
-    - route:
-        - destination:
-            host: reviews
-            subset: v2
-          weight: 100
-EOF
-```
-
-> **Exam tip:** The fastest way to shift traffic in the exam is to `kubectl apply` an
-> updated VirtualService with the new weights. There is no `istioctl` command to shift
-> traffic — you edit the VirtualService YAML directly. Use `kubectl edit vs reviews` or
-> prepare a file and `kubectl apply -f`.
-
-### Combining Header-Based and Weighted Routing
-
-You can apply header-based routing before weighted shifting. This is a typical pattern
-for A/B testing specific users while canary-testing on the rest:
-
-```yaml
-http:
-  - match:
-      - headers:
-          x-canary:
-            exact: "true"
-    route:
-      - destination:
-          host: reviews
-          subset: v2
-        weight: 100
-  - route:                   # catch-all: 90/10 split
-      - destination:
-          host: reviews
-          subset: v1
-        weight: 90
-      - destination:
-          host: reviews
-          subset: v2
-        weight: 10
-```
-
-### Verifying Traffic Distribution
-
-Use a loop to generate traffic and observe the split:
-
-```bash
-# From a pod inside the mesh (e.g., the sleep pod)
-kubectl exec deploy/sleep -- \
-  sh -c 'for i in $(seq 1 100); do curl -s http://reviews:9080/reviews/1 | grep "fullStars"; done'
-```
-
-The `reviews` service returns different star ratings by version — v1 has no stars, v2 has
-black stars, v3 has red stars. With an 80/20 split you should see approximately 80 v1
-responses and 20 v2 responses.
-
-```bash
-# Check which endpoints are currently receiving traffic
-istioctl proxy-config endpoints deploy/productpage \
-  --cluster "outbound|9080|v1|reviews.default.svc.cluster.local"
-```
+> **Exam tip:** The fastest way to shift traffic is to `kubectl apply` an updated
+> VirtualService with the new weights. There is no `istioctl` command to shift traffic —
+> edit the VirtualService YAML directly with `kubectl edit vs reviews` or `kubectl apply -f`.
 
 ### TCP Traffic Shifting
 
@@ -216,19 +78,19 @@ spec:
 TCP routes do not support match conditions other than `port` — all TCP traffic to that
 host is affected by the weighted split.
 
-## Practice Example
+## Minimal Example
 
-**Scenario:** Gradually migrate from `httpbin` v1 to v2 starting at a 90/10 split and
-verify the distribution.
+Apply a DestinationRule with subsets and a VirtualService with a 90/10 split in one command:
 
-```yaml
+```bash
+kubectl apply -f - <<EOF
 apiVersion: networking.istio.io/v1
 kind: DestinationRule
 metadata:
-  name: httpbin
+  name: reviews
   namespace: default
 spec:
-  host: httpbin
+  host: reviews
   subsets:
     - name: v1
       labels:
@@ -240,32 +102,46 @@ spec:
 apiVersion: networking.istio.io/v1
 kind: VirtualService
 metadata:
-  name: httpbin
+  name: reviews
   namespace: default
 spec:
   hosts:
-    - httpbin
+    - reviews
   http:
     - route:
         - destination:
-            host: httpbin
+            host: reviews
             subset: v1
           weight: 90
         - destination:
-            host: httpbin
+            host: reviews
             subset: v2
           weight: 10
+EOF
 ```
 
-Verify:
+For the full progressive rollout and rollback walkthrough, see
+[Lab 09 — Traffic Shifting](../../labs/02-traffic-management/lab-09-traffic-shifting.md).
 
-```bash
-kubectl exec deploy/sleep -- \
-  sh -c 'for i in $(seq 1 50); do curl -s -o /dev/null -w "%{http_code}\n" http://httpbin:8000/headers; done | sort | uniq -c'
-```
+## Exam Focus
 
-**Explanation:** The DestinationRule defines two subsets. The VirtualService splits requests
-9:1. After confirming v2 is healthy, update the VirtualService to 0/100.
+- **Curriculum:** Traffic Management — implement traffic shifting (weighted routing) for
+  canary deployments and gradual rollouts using VirtualService and DestinationRule.
+- **Typical task:** Shift 20% of traffic for the `reviews` service in namespace `default`
+  to subset `v2`, leaving 80% on `v1`. The DestinationRule with subsets already exists.
+- **Fastest approach:**
+  1. `kubectl apply -f - <<EOF` with the updated VirtualService weights (e.g. 90/10 → 50/50 → 0/100).
+  2. `kubectl get virtualservice reviews -n default -o yaml` to confirm the new weights.
+  3. For rollback: re-apply the VirtualService with `weight: 100` on the stable subset.
+- **Find it in the docs:** "Traffic Shifting" at
+  [https://istio.io/v1.31/docs/tasks/traffic-management/traffic-shifting/](https://istio.io/v1.31/docs/tasks/traffic-management/traffic-shifting/)
+  (search: "traffic shifting weight canary").
+- **Common traps:**
+  - Weights must sum to exactly 100; any other total is rejected by Istio.
+  - A VirtualService weight split without a matching DestinationRule subset → 503 `NC`.
+  - Scaling replicas does *not* change the traffic percentages — Istio enforces ratios at the proxy.
+  - For rollback, update the VirtualService, not the replica counts.
+  - Header-based match rules must appear *before* the catch-all weighted route in the `http` list.
 
 ## Key Points to Remember
 
@@ -278,9 +154,9 @@ kubectl exec deploy/sleep -- \
 
 ## Study Resources
 
-- [Istio 1.31 — Traffic Shifting task](https://archive.istio.io/v1.31/docs/tasks/traffic-management/traffic-shifting/)
-- [Istio 1.31 — TCP Traffic Shifting task](https://archive.istio.io/v1.31/docs/tasks/traffic-management/tcp-traffic-shifting/)
-- [VirtualService API reference](https://archive.istio.io/v1.31/docs/reference/config/networking/virtual-service/)
+- [Istio 1.31 — Traffic Shifting task](https://istio.io/v1.31/docs/tasks/traffic-management/traffic-shifting/)
+- [Istio 1.31 — TCP Traffic Shifting task](https://istio.io/v1.31/docs/tasks/traffic-management/tcp-traffic-shifting/)
+- [VirtualService API reference](https://istio.io/v1.31/docs/reference/config/networking/virtual-service/)
 
 ## Hands-On Practice
 

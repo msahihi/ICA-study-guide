@@ -142,12 +142,13 @@ use:
 istioctl x describe pod httpbin-7d4c7ccc9c-abcde -n foo
 ```
 
-Look for lines like:
+Look for the mTLS lines. In Istio 1.31.6 the output includes:
 
 ```text
-Pilot reports that pod enforces mTLS and clients speak mTLS
-Traffic Policy TLS Mode: ISTIO_MUTUAL
+Workload mTLS mode: STRICT
 ```
+
+and, for the DestinationRule that applies, a line such as `Traffic Policy TLS Mode: ISTIO_MUTUAL`.
 
 If there is a conflict (server enforces mTLS but client sends plaintext), the output shows:
 
@@ -191,9 +192,9 @@ istioctl x check-inject -n foo
 istioctl proxy-status
 ```
 
-## Practice Example
+## Minimal Example
 
-Apply a namespace-wide STRICT policy, then verify it blocks a non-mesh client:
+Apply a namespace-wide STRICT policy and verify it rejects a non-mesh client:
 
 ```yaml
 apiVersion: security.istio.io/v1
@@ -207,17 +208,13 @@ spec:
 ```
 
 ```bash
-kubectl apply -f strict-policy.yaml
-
-# From a non-mesh pod in legacy namespace — expect connection failure
+kubectl apply -f strict-pa.yaml
+# From a sidecar-less pod in legacy — expect 000 (connection reset)
 kubectl exec -n legacy curl -- \
   curl http://httpbin.foo:8000/ip -s -o /dev/null -w "%{http_code}\n"
-# Output: 000
 ```
 
-**Explanation:** The STRICT policy on namespace `foo` requires all incoming connections to present
-a valid mTLS certificate. The curl pod in `legacy` has no sidecar and no Istio certificate, so
-the sidecar on `httpbin` rejects the connection.
+For a full walkthrough see [Lab 13 — Mutual TLS](../../labs/03-securing-workloads/lab-13-mutual-tls.md).
 
 ## Key Points to Remember
 
@@ -229,6 +226,22 @@ the sidecar on `httpbin` rejects the connection.
 - Use `istioctl x describe pod` to check effective mTLS mode and detect TLS conflicts.
 - `DestinationRule tls.mode: ISTIO_MUTUAL` is the explicit form of auto-mTLS.
 - A non-mesh (no sidecar) client to a STRICT workload returns HTTP `000` (connection reset).
+
+## Exam Focus
+
+- **Curriculum:** Securing workloads — configure mutual TLS peer authentication.
+- **Typical task:** Apply a STRICT `PeerAuthentication` to namespace `prod`; verify that a sidecar-less pod in namespace `legacy` is rejected with HTTP `000`.
+- **Fastest approach:**
+  1. `kubectl apply -n prod -f - <<'EOF'` with a namespace-wide STRICT PeerAuthentication.
+  2. `kubectl exec -n legacy <curl-pod> -c curl -- curl http://<service>.prod:<port>/... -s -o /dev/null -w "%{http_code}\n"` → `000`.
+  3. Confirm: `istioctl x describe pod <pod> -n prod` shows mTLS STRICT.
+- **Find it in the docs:** [Mutual TLS Migration](https://istio.io/v1.31/docs/tasks/security/authentication/mtls-migration/) (search: "PeerAuthentication STRICT")
+- **Common traps:**
+  - `portLevelMtls` uses the **container port**, not the Kubernetes Service port.
+  - Narrowest scope wins: workload policy overrides namespace policy, which overrides mesh-wide.
+  - `DestinationRule tls.mode: DISABLE` against a STRICT server returns 503 `UC` (upstream connection failure).
+  - `DISABLE` mode is not supported in ambient mesh.
+  - Duplicate namespace-wide or mesh-wide policies: only the oldest active policy is evaluated; additional ones are silently ignored.
 
 ## Study Resources
 

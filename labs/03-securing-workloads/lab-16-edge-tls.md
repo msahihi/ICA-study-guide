@@ -21,7 +21,14 @@ By the end of this lab you will be able to:
 
 ## Estimated Time
 
-40 minutes
+60 minutes
+
+> **Exam environment note:** This lab uses `openssl` to generate test certificates. `openssl` is
+> not listed in the ICA exam toolset. In an exam scenario, certificate files are pre-generated
+> or provided as part of the task. The Exam-Style Tasks below use `kubectl create secret tls` or
+> `kubectl create secret generic` with pre-existing certificate files and do not require `openssl`.
+> Remember: TLS secrets must be in the **gateway's namespace** (`istio-system` for the default
+> gateway).
 
 ---
 
@@ -376,6 +383,282 @@ curl -v --resolve "httpbin.example.com:${INGRESS_PORT}:${INGRESS_HOST}" \
 - Each server entry can have its own `credentialName`.
 
 ---
+
+## Exam-Style Tasks
+
+> **Cluster state expected:** End of Part 4 (before Cleanup): Gateway `httpbin-gateway` in
+> `istio-system` configured with MUTUAL TLS, `credentialName: httpbin-mtls`; VirtualService
+> `httpbin` in `default`; secret `httpbin-mtls` in `istio-system`; cert files present in
+> `lab16-certs/`. Tasks are independent of each other; each can be attempted in isolation.
+
+### Task 1: Add an HTTPS redirect listener (5 pts)
+
+The Gateway `httpbin-gateway` in `istio-system` currently serves HTTPS on port 443. Add a port
+80 HTTP server entry to the same Gateway that sends a 301 redirect to HTTPS for host
+`httpbin.example.com`.
+
+**Time target:** 4 min
+
+**Docs:** [Istio 1.31 — Secure Gateways task](https://istio.io/v1.31/docs/tasks/traffic-management/ingress/secure-ingress/) (search: "httpsRedirect")
+
+**Verify**
+
+```bash
+export INGRESS_HOST=$(kubectl get svc istio-ingressgateway -n istio-system \
+  -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
+# kind NodePort alternative: export INGRESS_HOST=127.0.0.1
+
+curl -v --resolve "httpbin.example.com:80:${INGRESS_HOST}" \
+  "http://httpbin.example.com/status/200" 2>&1 | grep "< HTTP"
+# Expected: < HTTP/1.1 301 Moved Permanently
+```
+
+<details>
+<summary>Solution</summary>
+
+```bash
+kubectl apply -n istio-system -f - <<'EOF'
+apiVersion: networking.istio.io/v1
+kind: Gateway
+metadata:
+  name: httpbin-gateway
+  namespace: istio-system
+spec:
+  selector:
+    istio: ingressgateway
+  servers:
+  - port:
+      number: 443
+      name: https
+      protocol: HTTPS
+    hosts:
+    - "httpbin.example.com"
+    tls:
+      mode: MUTUAL
+      credentialName: httpbin-mtls
+  - port:
+      number: 80
+      name: http
+      protocol: HTTP
+    hosts:
+    - "httpbin.example.com"
+    tls:
+      httpsRedirect: true
+EOF
+```
+
+`httpsRedirect: true` on the HTTP server entry causes the ingress gateway to return 301 for all
+HTTP requests. The existing port 443 MUTUAL TLS configuration is preserved.
+
+</details>
+
+### Task 2: Rotate the gateway TLS secret (5 pts)
+
+The `httpbin-gateway` Gateway uses MUTUAL TLS with secret `httpbin-mtls`. Rotate the credentials:
+create a new generic secret `httpbin-mtls-v2` in `istio-system` using the same cert files
+(`lab16-certs/httpbin.example.com.key`, `lab16-certs/httpbin.example.com.crt`,
+`lab16-certs/example.com.crt`), then update the port 443 server entry in `httpbin-gateway` to
+use `credentialName: httpbin-mtls-v2`.
+
+**Time target:** 5 min
+
+**Docs:** [Istio 1.31 — Secure Gateways task](https://istio.io/v1.31/docs/tasks/traffic-management/ingress/secure-ingress/) (search: "credentialName secret rotation")
+
+**Verify**
+
+```bash
+kubectl get gateway httpbin-gateway -n istio-system \
+  -o jsonpath='{.spec.servers[0].tls.credentialName}'
+# Expected: httpbin-mtls-v2
+
+kubectl get secret httpbin-mtls-v2 -n istio-system \
+  -o jsonpath='{.type}'
+# Expected: Opaque
+```
+
+<details>
+<summary>Solution</summary>
+
+```bash
+# Create the new generic secret with server key, server cert, and CA cert
+kubectl create secret generic httpbin-mtls-v2 \
+  --from-file=tls.key=lab16-certs/httpbin.example.com.key \
+  --from-file=tls.crt=lab16-certs/httpbin.example.com.crt \
+  --from-file=ca.crt=lab16-certs/example.com.crt \
+  -n istio-system
+
+# Update the Gateway to reference the new secret
+kubectl patch gateway httpbin-gateway -n istio-system \
+  --type='json' \
+  -p='[{"op":"replace","path":"/spec/servers/0/tls/credentialName","value":"httpbin-mtls-v2"}]'
+```
+
+Istio watches secrets and reloads them without a gateway restart. The key names in the secret
+must be `tls.key`, `tls.crt`, and `ca.crt` for MUTUAL TLS mode.
+
+</details>
+
+### Task 3: Create a SIMPLE TLS ingress for a second host (5 pts)
+
+Cert files for a second host have been pre-generated and are available at
+`lab16-certs/httpbin.example.com.crt` and `lab16-certs/httpbin.example.com.key` (reuse the
+existing server cert for this exercise; in production each host would have its own). Create a
+`tls` secret `httpbin-simple-exam` in `istio-system`. Create a Gateway `exam-simple-gw` in
+`istio-system` with SIMPLE TLS on port 443 for host `exam.httpbin.example.com` using
+`credentialName: httpbin-simple-exam`. Create a VirtualService `exam-simple-vs` in `default`
+routing `exam.httpbin.example.com` to `httpbin.default.svc.cluster.local` port 8000.
+
+**Time target:** 6 min
+
+**Docs:** [Istio 1.31 — Secure Gateways task](https://istio.io/v1.31/docs/tasks/traffic-management/ingress/secure-ingress/) (search: "simple TLS credentialName")
+
+**Verify**
+
+```bash
+kubectl get secret httpbin-simple-exam -n istio-system \
+  -o jsonpath='{.type}'
+# Expected: kubernetes.io/tls
+
+kubectl get gateway exam-simple-gw -n istio-system \
+  -o jsonpath='{.spec.servers[0].tls.mode}'
+# Expected: SIMPLE
+
+kubectl get virtualservice exam-simple-vs -n default \
+  -o jsonpath='{.spec.hosts[0]}'
+# Expected: exam.httpbin.example.com
+```
+
+<details>
+<summary>Solution</summary>
+
+```bash
+# Create the tls-type secret in istio-system
+kubectl create secret tls httpbin-simple-exam \
+  --cert=lab16-certs/httpbin.example.com.crt \
+  --key=lab16-certs/httpbin.example.com.key \
+  -n istio-system
+
+# Create the Gateway with SIMPLE TLS
+kubectl apply -f - <<'EOF'
+apiVersion: networking.istio.io/v1
+kind: Gateway
+metadata:
+  name: exam-simple-gw
+  namespace: istio-system
+spec:
+  selector:
+    istio: ingressgateway
+  servers:
+  - port:
+      number: 443
+      name: https
+      protocol: HTTPS
+    hosts:
+    - "exam.httpbin.example.com"
+    tls:
+      mode: SIMPLE
+      credentialName: httpbin-simple-exam
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: exam-simple-vs
+  namespace: default
+spec:
+  hosts:
+  - "exam.httpbin.example.com"
+  gateways:
+  - istio-system/exam-simple-gw
+  http:
+  - match:
+    - uri:
+        prefix: /
+    route:
+    - destination:
+        host: httpbin.default.svc.cluster.local
+        port:
+          number: 8000
+EOF
+```
+
+For SIMPLE TLS, `kubectl create secret tls` is correct — it stores `tls.crt` and `tls.key`
+without a CA cert. MUTUAL TLS requires `kubectl create secret generic` to also store `ca.crt`.
+
+</details>
+
+### Task 4: Create a TLS PASSTHROUGH gateway (5 pts)
+
+Create a Gateway `passthrough-exam-gw` in `istio-system` with a port 443 TLS listener for host
+`passthrough.example.com` using `mode: PASSTHROUGH`. Create a VirtualService `passthrough-exam-vs`
+in `default` that routes TLS traffic with SNI host `passthrough.example.com` to
+`httpbin.default.svc.cluster.local` port 8000.
+
+**Time target:** 5 min
+
+**Docs:** [Istio 1.31 — Gateway reference](https://istio.io/v1.31/docs/reference/config/networking/gateway/) (search: "passthrough TLS gateway")
+
+**Verify**
+
+```bash
+kubectl get gateway passthrough-exam-gw -n istio-system \
+  -o jsonpath='{.spec.servers[0].tls.mode}'
+# Expected: PASSTHROUGH
+
+kubectl get virtualservice passthrough-exam-vs -n default \
+  -o jsonpath='{.spec.tls[0].match[0].sniHosts[0]}'
+# Expected: passthrough.example.com
+```
+
+<details>
+<summary>Solution</summary>
+
+```bash
+kubectl apply -f - <<'EOF'
+apiVersion: networking.istio.io/v1
+kind: Gateway
+metadata:
+  name: passthrough-exam-gw
+  namespace: istio-system
+spec:
+  selector:
+    istio: ingressgateway
+  servers:
+  - port:
+      number: 443
+      name: https-passthrough
+      protocol: TLS
+    hosts:
+    - "passthrough.example.com"
+    tls:
+      mode: PASSTHROUGH
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: passthrough-exam-vs
+  namespace: default
+spec:
+  hosts:
+  - "passthrough.example.com"
+  gateways:
+  - istio-system/passthrough-exam-gw
+  tls:
+  - match:
+    - sniHosts:
+      - "passthrough.example.com"
+    route:
+    - destination:
+        host: httpbin.default.svc.cluster.local
+        port:
+          number: 8000
+EOF
+```
+
+PASSTHROUGH mode uses `protocol: TLS` (not `HTTPS`) on the port. No `credentialName` is needed
+because the gateway does not terminate TLS — it forwards the encrypted stream to the backend based
+on the SNI value. The VirtualService must use TLS `match.sniHosts` (not `http` match rules).
+
+</details>
 
 ## Cleanup
 

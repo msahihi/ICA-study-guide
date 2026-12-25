@@ -282,33 +282,24 @@ Traffic policy (L7 routing via VirtualService) is applied on the **waypoint**, n
 
 ---
 
-## Practice Example
+## Minimal Example
 
-**Scenario:** `curl` from `sleep` to `ratings` returns 503 with response flag `UC` in the access log.
+Trace a 503 `UC` from `sleep` to `reviews` in `bookinfo`:
 
 ```bash
-# Step 1 — Read the access log on the sleep pod
-kubectl logs deploy/sleep -c istio-proxy | tail -5
-# Output includes 503 UC upstream_reset_before_response_started{connection_termination}
+# 1. Read the access log on the client sidecar
+kubectl logs deploy/sleep -c istio-proxy -n bookinfo | tail -5
+# 503 UC upstream_reset_before_response_started...
 
-# Step 2 — Describe the destination pod
-istioctl x describe pod <ratings-pod>.bookinfo
-# Look at the mTLS mode the workload enforces (STRICT) and the DestinationRule TLS settings
+# 2. Identify which policies apply to the destination
+istioctl x describe pod <reviews-pod>.bookinfo
 
-# Step 3 — Check the DestinationRule
-kubectl get destinationrule ratings -n bookinfo -o yaml
-# trafficPolicy.tls.mode is DISABLE (or absent)
-
-# Step 4 — Fix: set tls.mode to ISTIO_MUTUAL
-kubectl patch destinationrule ratings -n bookinfo \
+# 3. Fix: align DestinationRule tls.mode with the STRICT PeerAuthentication
+kubectl patch destinationrule reviews -n bookinfo \
   --type merge -p '{"spec":{"trafficPolicy":{"tls":{"mode":"ISTIO_MUTUAL"}}}}'
-
-# Step 5 — Verify
-kubectl logs deploy/sleep -c istio-proxy | tail -3
-# 200 response code, no UC flag
 ```
 
-**Explanation:** The TCP connection to the server succeeds, but when the server enforces STRICT mTLS and the client's DestinationRule has `mode: DISABLE`, the server resets the plaintext connection. Envoy reports this as `UC` (upstream connection termination), not `UF` (failure to connect).
+See [Lab 19 — Troubleshooting the Data Plane](../../labs/04-troubleshooting/lab-19-troubleshooting-data-plane.md) for a full walkthrough.
 
 ---
 
@@ -321,6 +312,25 @@ kubectl logs deploy/sleep -c istio-proxy | tail -3
 - Use `istioctl admin log --level authorization:debug` to trace istiod-side policy processing.
 - In ambient mode, use `istioctl ztunnel-config` instead of `proxy-config`; L7 policy lives on the waypoint.
 - `istioctl dashboard envoy` opens the Envoy admin UI for detailed config and stats.
+
+---
+
+## Exam Focus
+
+- **Curriculum:** Troubleshooting (20%) — trace the Envoy request pipeline with `istioctl proxy-config`; interpret access log response flags (`NC`, `UC`, `UH`, `UF`, `NR`, `UO`); raise proxy log levels to diagnose 403 and 503 errors.
+- **Typical task:** "Customers report `503 UC` from `sleep` to `ratings` in `bookinfo`. Find the cause and fix it without changing the PeerAuthentication."
+- **Fastest approach — decision flow:**
+  1. `kubectl logs <pod> -n <ns> -c istio-proxy | tail -20` — read the response flag (NC, UC, UH, UF …)
+  2. `istioctl x describe pod <dest-pod>.<ns>` — summarise PeerAuthentication, DestinationRule TLS mode, and AuthorizationPolicy
+  3. `istioctl proxy-config cluster/endpoint <src-pod>.<ns>` — confirm the proxy sees the expected cluster and healthy endpoints
+  4. Apply the fix; re-read the access log to confirm the flag is gone and the status is 200
+- **Find it in the docs:** [Debugging Envoy and Istiod](https://istio.io/v1.31/docs/ops/diagnostic-tools/proxy-cmd/) (search: "proxy-config response flags")
+- **Common traps:**
+  - Confusing `UC` (server reset the connection — mTLS mismatch) with `UF` (could not connect — wrong port or pod down).
+  - Confusing `NC` (no cluster — missing subset in DestinationRule) with `UH` (cluster exists but zero healthy endpoints — subset label mismatch).
+  - Enabling access logs globally at install time is permanent; using the Telemetry API scopes logging to a namespace and is safer.
+  - `istioctl proxy-config log` changes log levels **in memory only** — they reset on pod restart; always reset with `-r` after debugging.
+  - In ambient mode `istioctl proxy-config` does not apply to ztunnel; use `istioctl ztunnel-config workload` instead.
 
 ---
 

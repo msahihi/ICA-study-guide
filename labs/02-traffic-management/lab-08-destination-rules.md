@@ -18,7 +18,7 @@ By the end of this lab you will be able to:
 
 ## Estimated Time
 
-25 minutes
+35 minutes
 
 ---
 
@@ -386,6 +386,166 @@ kubectl get destinationrule ratings -n default -o jsonpath='{.spec.subsets[1].tr
 
 - Use `trafficPolicy.portLevelSettings` with a single entry for port 9080.
 - `istioctl proxy-config cluster` with `--port 9080` filters results.
+
+---
+
+## Exam-Style Tasks
+
+### Task 1: Create a DestinationRule with circuit-breaker limits (5 pts)
+
+In namespace `default`, create a DestinationRule named `details` for the `details` service
+with subsets `v1` (label `version: v1`) and `v2` (label `version: v2`), global `RANDOM`
+load balancing, and a connection pool of `maxConnections: 10` (TCP) and
+`http1MaxPendingRequests: 10` (HTTP).
+
+**Time target:** 5 min
+
+**Docs:** [DestinationRule reference](https://istio.io/v1.31/docs/reference/config/networking/destination-rule/) (search: "connectionPool RANDOM")
+
+**Verify:**
+
+```bash
+kubectl get destinationrule details -n default \
+  -o jsonpath='{.spec.trafficPolicy.connectionPool}'
+# Expected: {"http":{"http1MaxPendingRequests":10},"tcp":{"maxConnections":10}}
+```
+
+<details><summary>Solution</summary>
+
+```bash
+kubectl apply -f - <<EOF
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: details
+  namespace: default
+spec:
+  host: details
+  trafficPolicy:
+    loadBalancer:
+      simple: RANDOM
+    connectionPool:
+      tcp:
+        maxConnections: 10
+      http:
+        http1MaxPendingRequests: 10
+  subsets:
+    - name: v1
+      labels:
+        version: v1
+    - name: v2
+      labels:
+        version: v2
+EOF
+```
+
+</details>
+
+### Task 2: Add per-subset outlier detection (5 pts)
+
+The `ratings` DestinationRule in namespace `default` has subsets `v1` and `v2` with a
+global `LEAST_REQUEST` policy and outlier detection. Add a stricter outlier detection
+override to subset `v2` only: eject after `2` consecutive 5xx errors, `5s` interval,
+`60s` base ejection time. Keep all existing global settings.
+
+**Time target:** 5 min
+
+**Docs:** [DestinationRule reference](https://istio.io/v1.31/docs/reference/config/networking/destination-rule/) (search: "trafficPolicy outlierDetection subset")
+
+**Verify:**
+
+```bash
+kubectl get destinationrule ratings -n default \
+  -o jsonpath='{.spec.subsets[1].trafficPolicy.outlierDetection}'
+# Expected output contains: "consecutive5xxErrors":2
+```
+
+<details><summary>Solution</summary>
+
+```bash
+kubectl apply -f - <<EOF
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: ratings
+  namespace: default
+spec:
+  host: ratings
+  trafficPolicy:
+    loadBalancer:
+      simple: LEAST_REQUEST
+    outlierDetection:
+      consecutive5xxErrors: 5
+      interval: 10s
+      baseEjectionTime: 30s
+  subsets:
+    - name: v1
+      labels:
+        version: v1
+    - name: v2
+      labels:
+        version: v2
+      trafficPolicy:
+        outlierDetection:
+          consecutive5xxErrors: 2
+          interval: 5s
+          baseEjectionTime: 60s
+EOF
+```
+
+</details>
+
+### Task 3: Add a port-level load balancing override (5 pts)
+
+The `reviews` DestinationRule in namespace `default` uses `LEAST_REQUEST` globally with
+subsets `v1`, `v2`, and `v3`. Add a port-level policy so that port `9080` uses `ROUND_ROBIN`
+instead. Keep the existing global `LEAST_REQUEST` and all subsets.
+
+**Time target:** 5 min
+
+**Docs:** [DestinationRule reference](https://istio.io/v1.31/docs/reference/config/networking/destination-rule/) (search: "portLevelSettings loadBalancer")
+
+**Verify:**
+
+```bash
+kubectl get destinationrule reviews -n default \
+  -o jsonpath='{.spec.trafficPolicy.portLevelSettings[0].loadBalancer.simple}'
+# Expected: ROUND_ROBIN
+```
+
+<details><summary>Solution</summary>
+
+```bash
+kubectl apply -f - <<EOF
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: reviews
+  namespace: default
+spec:
+  host: reviews
+  trafficPolicy:
+    loadBalancer:
+      simple: LEAST_REQUEST
+    portLevelSettings:
+      - port:
+          number: 9080
+        loadBalancer:
+          simple: ROUND_ROBIN
+  subsets:
+    - name: v1
+      labels:
+        version: v1
+    - name: v2
+      labels:
+        version: v2
+    - name: v3
+      labels:
+        version: v3
+EOF
+```
+
+</details>
 
 ---
 

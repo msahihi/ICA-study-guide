@@ -1,5 +1,10 @@
 # Lab 06 — Ingress Gateway
 
+> **Exam environment note:** Part 4 (Exercise 4.1) installs Kubernetes Gateway API CRDs
+> from github.com. GitHub and Helm are not available on exam hosts — this step is lab
+> setup only. The Exam-Style Tasks in this lab use the classic Istio Gateway + VirtualService
+> API and do not require internet access.
+
 ## Objectives
 
 By the end of this lab you will be able to:
@@ -20,7 +25,7 @@ By the end of this lab you will be able to:
 
 ## Estimated Time
 
-25 minutes
+40 minutes
 
 ---
 
@@ -373,6 +378,284 @@ stripped so that `httpbin` receives requests at `/`.
 - Use `uri.prefix: /httpbin/` in the match condition.
 - Use `rewrite.uri: /` to strip the prefix.
 - Use `hosts: ["*"]` in both Gateway and VirtualService for simplicity.
+
+---
+
+## Exam-Style Tasks
+
+### Task 1: Expose productpage via a named virtual host (5 pts)
+
+The `productpage` service (port 9080) is running in namespace `default`. Create a Gateway
+named `frontend-gw` in namespace `istio-system` configured to accept HTTP on port 80 for
+host `frontend.example.com`, and a VirtualService named `frontend-vs` in namespace `default`
+routing all traffic entering through `frontend-gw` to `productpage` on port 9080.
+
+**Time target:** 6 min
+
+**Docs:** [Ingress Gateways](https://istio.io/v1.31/docs/tasks/traffic-management/ingress/ingress-control/) (search: "ingress gateway virtualservice")
+
+**Verify:**
+
+```bash
+kubectl get gw frontend-gw -n istio-system
+# NAME          AGE
+# frontend-gw   ...
+
+kubectl get virtualservice frontend-vs -n default \
+  -o jsonpath='{.spec.gateways}'
+# ["istio-system/frontend-gw"]
+
+curl -s -o /dev/null -w "%{http_code}\n" \
+  http://localhost:8080/productpage \
+  -H "Host: frontend.example.com"
+# 200
+```
+
+<details>
+<summary>Solution</summary>
+
+```bash
+kubectl apply -f - <<EOF
+apiVersion: networking.istio.io/v1
+kind: Gateway
+metadata:
+  name: frontend-gw
+  namespace: istio-system
+spec:
+  selector:
+    istio: ingressgateway
+  servers:
+    - port:
+        number: 80
+        name: http
+        protocol: HTTP
+      hosts:
+        - "frontend.example.com"
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: frontend-vs
+  namespace: default
+spec:
+  hosts:
+    - "frontend.example.com"
+  gateways:
+    - istio-system/frontend-gw
+  http:
+    - route:
+        - destination:
+            host: productpage
+            port:
+              number: 9080
+EOF
+```
+
+</details>
+
+### Task 2: Configure HTTP-to-HTTPS redirect (4 pts)
+
+Update Gateway `bookinfo-gateway` in namespace `istio-system` so that HTTP requests on
+port 80 for host `bookinfo.example.com` receive a redirect to HTTPS. Add a port 443 HTTPS
+listener using TLS mode `SIMPLE` with `credentialName: bookinfo-tls`. Verify that an HTTP
+request returns `301`.
+
+**Time target:** 5 min
+
+**Docs:** [Secure Gateways](https://istio.io/v1.31/docs/tasks/traffic-management/ingress/secure-ingress/) (search: "httpsRedirect")
+
+**Verify:**
+
+```bash
+kubectl get gw bookinfo-gateway -n istio-system \
+  -o jsonpath='{.spec.servers[?(@.port.number==80)].tls.httpsRedirect}'
+# true
+
+curl -s -o /dev/null -w "%{http_code}\n" \
+  http://localhost:8080/productpage \
+  -H "Host: bookinfo.example.com"
+# 301
+```
+
+<details>
+<summary>Solution</summary>
+
+```bash
+kubectl apply -f - <<EOF
+apiVersion: networking.istio.io/v1
+kind: Gateway
+metadata:
+  name: bookinfo-gateway
+  namespace: istio-system
+spec:
+  selector:
+    istio: ingressgateway
+  servers:
+    - port:
+        number: 80
+        name: http
+        protocol: HTTP
+      hosts:
+        - "bookinfo.example.com"
+      tls:
+        httpsRedirect: true
+    - port:
+        number: 443
+        name: https
+        protocol: HTTPS
+      hosts:
+        - "bookinfo.example.com"
+      tls:
+        mode: SIMPLE
+        credentialName: bookinfo-tls
+EOF
+```
+
+</details>
+
+### Task 3: Route with URI path rewrite (5 pts)
+
+Create a Gateway named `app-gw` in namespace `istio-system` listening on port 80 for host
+`app.example.com`, and a VirtualService named `app-rewrite-vs` in namespace `default`.
+Requests matching URI prefix `/app/` must be rewritten to `/productpage` and forwarded to
+the `productpage` service on port 9080. All other requests to `app.example.com` must also
+route to `productpage:9080` unchanged.
+
+**Time target:** 6 min
+
+**Docs:** [Ingress Gateways](https://istio.io/v1.31/docs/tasks/traffic-management/ingress/ingress-control/) (search: "rewrite uri virtualservice")
+
+**Verify:**
+
+```bash
+kubectl get gw app-gw -n istio-system
+# NAME     AGE
+# app-gw   ...
+
+istioctl proxy-config routes deploy/istio-ingressgateway \
+  -n istio-system --name http.8080 -o json \
+  | grep -A2 '"prefixRewrite"'
+# "prefixRewrite": "/productpage"
+```
+
+<details>
+<summary>Solution</summary>
+
+```bash
+kubectl apply -f - <<EOF
+apiVersion: networking.istio.io/v1
+kind: Gateway
+metadata:
+  name: app-gw
+  namespace: istio-system
+spec:
+  selector:
+    istio: ingressgateway
+  servers:
+    - port:
+        number: 80
+        name: http
+        protocol: HTTP
+      hosts:
+        - "app.example.com"
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: app-rewrite-vs
+  namespace: default
+spec:
+  hosts:
+    - "app.example.com"
+  gateways:
+    - istio-system/app-gw
+  http:
+    - match:
+        - uri:
+            prefix: /app/
+      rewrite:
+        uri: /productpage
+      route:
+        - destination:
+            host: productpage
+            port:
+              number: 9080
+    - route:
+        - destination:
+            host: productpage
+            port:
+              number: 9080
+EOF
+```
+
+</details>
+
+### Task 4: Expose productpage using the Kubernetes Gateway API (4 pts)
+
+The Kubernetes Gateway API CRDs are already installed on this cluster (from Part 4). Create
+a Kubernetes Gateway API `Gateway` resource named `pgpage-gtw` with `gatewayClassName: istio`
+in namespace `default`, configured to listen on port 80 (HTTP). Create an `HTTPRoute` named
+`pgpage-route` in `default` routing requests for host `k8s-gw.example.com` matching path
+prefix `/productpage` to the `productpage` service on port 9080.
+
+**Time target:** 5 min
+
+**Docs:** [Kubernetes Gateway API](https://istio.io/v1.31/docs/tasks/traffic-management/ingress/gateway-api/) (search: "Kubernetes Gateway API HTTPRoute")
+
+**Verify:**
+
+```bash
+kubectl get gtw pgpage-gtw -n default
+# NAME          CLASS   ADDRESS   PROGRAMMED   AGE
+# pgpage-gtw    istio   ...       ...          ...
+
+kubectl get httproute pgpage-route -n default
+# NAME            HOSTNAMES                    AGE
+# pgpage-route    ["k8s-gw.example.com"]       ...
+```
+
+<details>
+<summary>Solution</summary>
+
+```bash
+kubectl apply -f - <<EOF
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: pgpage-gtw
+  namespace: default
+spec:
+  gatewayClassName: istio
+  listeners:
+    - name: http
+      port: 80
+      protocol: HTTP
+      allowedRoutes:
+        namespaces:
+          from: Same
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: pgpage-route
+  namespace: default
+spec:
+  parentRefs:
+    - name: pgpage-gtw
+  hostnames:
+    - "k8s-gw.example.com"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /productpage
+      backendRefs:
+        - name: productpage
+          port: 9080
+EOF
+```
+
+</details>
 
 ---
 

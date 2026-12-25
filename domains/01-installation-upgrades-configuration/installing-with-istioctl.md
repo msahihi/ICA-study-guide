@@ -75,7 +75,7 @@ diff \
 ```
 
 The profiles are also listed, with the components each one installs, in the
-[Installation Configuration Profiles](https://archive.istio.io/v1.31/docs/setup/additional-setup/config-profiles/)
+[Installation Configuration Profiles](https://istio.io/v1.31/docs/setup/additional-setup/config-profiles/)
 page of the docs, which is available during the exam.
 
 ### The `istioctl install` Command
@@ -237,28 +237,17 @@ kubectl delete namespace istio-system
 
 ---
 
-## Practice Example
+## Minimal Example
 
-**Task:** Install Istio using the `demo` profile and enable access logging.
+Pre-flight check, install with access logging, verify — the exam path in three steps:
 
 ```bash
-# 1. Pre-flight check
 istioctl x precheck
-
-# 2. Install
-istioctl install \
-  --set profile=demo \
-  --set meshConfig.accessLogFile=/dev/stdout \
-  --skip-confirmation
-
-# 3. Verify
+istioctl install --set profile=demo --set meshConfig.accessLogFile=/dev/stdout -y
 kubectl get pods -n istio-system
-kubectl get svc -n istio-system
 ```
 
-**Explanation:** The `demo` profile enables both ingress and egress gateways and uses higher tracing
-and logging defaults, making it ideal for learning. Setting `meshConfig.accessLogFile=/dev/stdout`
-directs Envoy's access logs to standard output, which you can read with `kubectl logs`.
+See the full guided walkthrough in [Lab 01 — Install with istioctl](../../labs/01-installation-upgrades-configuration/lab-01-install-with-istioctl.md).
 
 ---
 
@@ -270,6 +259,25 @@ directs Envoy's access logs to standard output, which you can read with `kubectl
 - `istioctl manifest generate` is for GitOps but has caveats: manual namespace creation, no pruning.
 - Sidecar injection requires the `istio-injection=enabled` namespace label plus a pod restart.
 - `--purge` removes cluster-scoped resources; namespace must be deleted separately.
+
+---
+
+## Exam Focus
+
+- **Curriculum:** Install Istio using the `istioctl` CLI; configure installation profiles; use `IstioOperator` overlays.
+- **Typical task:** "On host `cluster01`, install Istio with the `default` profile and enable Envoy access logging to `/dev/stdout`."
+- **Fastest approach:**
+  1. `istioctl x precheck`
+  2. `istioctl install --set profile=default --set meshConfig.accessLogFile=/dev/stdout -y`
+  3. `kubectl get pods -n istio-system` (confirm `istiod` is `Running`)
+  4. `kubectl label namespace <ns> istio-injection=enabled`
+- **Find it in the docs:** [Install with istioctl](https://istio.io/v1.31/docs/setup/install/istioctl/) (search: "istioctl install").
+- **Common traps:**
+  - `istioctl profile list`, `istioctl profile dump`, and `istioctl profile diff` do not exist in 1.31; use `ls istio-1.31.6/manifests/profiles/` and `istioctl manifest generate --set profile=<name>`.
+  - `istioctl verify-install` was removed; check the control plane with `kubectl get pods -n istio-system`.
+  - Pods in a namespace labeled `istio-injection=enabled` before the label change are **not** automatically injected; restart them (`kubectl rollout restart deployment -n <ns>`).
+  - On Kubernetes 1.29+ `{.spec.containers[*].name}` only returns the application container name because `istio-proxy` is a native sidecar init container; check `2/2` READY instead.
+  - `istioctl manifest generate` requires you to create `istio-system` manually; apply the YAML twice if you see transient errors.
 
 ---
 

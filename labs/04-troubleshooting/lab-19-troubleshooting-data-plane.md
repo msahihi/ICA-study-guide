@@ -19,7 +19,7 @@ By the end of this lab you will be able to:
 
 ## Estimated Time
 
-35 minutes.
+50 minutes.
 
 ---
 
@@ -388,6 +388,294 @@ Review the output for:
 - The service(s) that select this pod.
 - PeerAuthentication mode.
 - AuthorizationPolicy summary.
+
+---
+
+## Exam-Style Tasks
+
+### Task 1: Fix 503 NC — VirtualService routes to undefined subset (5 pts)
+
+**Setup (not part of the task):**
+
+```bash
+kubectl apply -f - <<EOF
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: details
+  namespace: bookinfo
+spec:
+  hosts:
+    - details
+  http:
+    - route:
+        - destination:
+            host: details
+            subset: stable
+            port:
+              number: 9080
+EOF
+```
+
+Customers report `503 NC cluster_not_found` when accessing `details` in `bookinfo`. Find the cause and fix it.
+
+**Time target:** 5 min
+
+**Docs:** [Traffic Management Problems](https://istio.io/v1.31/docs/ops/common-problems/network-issues/) (search: "NC cluster not found 503")
+
+**Verify:**
+
+```bash
+SPOD=$(kubectl get pod -n bookinfo -l app=sleep -o jsonpath='{.items[0].metadata.name}')
+kubectl -n bookinfo exec "$SPOD" -- \
+  curl -s http://details:9080/details/1 -o /dev/null -w "%{http_code}\n"
+# 200
+istioctl analyze --namespace bookinfo
+# ✔ No validation issues found when analyzing namespace: bookinfo.
+```
+
+<details><summary>Solution</summary>
+
+The VirtualService routes `details` traffic to subset `stable`, but no DestinationRule defines that subset → `NC` (no cluster found) on the client proxy.
+
+Option A — delete the VirtualService (fastest):
+
+```bash
+kubectl delete virtualservice details -n bookinfo
+```
+
+Option B — add the missing DestinationRule:
+
+```bash
+kubectl apply -f - <<EOF
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: details
+  namespace: bookinfo
+spec:
+  host: details
+  subsets:
+    - name: stable
+      labels:
+        version: v1
+EOF
+```
+
+Confirm with `istioctl analyze --namespace bookinfo` and re-run the curl to verify 200.
+
+</details>
+
+---
+
+### Task 2: Fix 503 UC — mTLS mismatch on productpage (5 pts)
+
+**Setup (not part of the task):**
+
+```bash
+kubectl apply -f - <<EOF
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: productpage-strict
+  namespace: bookinfo
+spec:
+  selector:
+    matchLabels:
+      app: productpage
+  mtls:
+    mode: STRICT
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: productpage-notls
+  namespace: bookinfo
+spec:
+  host: productpage
+  trafficPolicy:
+    tls:
+      mode: DISABLE
+EOF
+```
+
+Customers report `503 UC` when accessing `productpage` from within `bookinfo`. Find the cause and fix it without changing the PeerAuthentication.
+
+**Time target:** 6 min
+
+**Docs:** [Mutual TLS Migration](https://istio.io/v1.31/docs/tasks/security/authentication/mtls-migration/) (search: "STRICT mTLS UC 503")
+
+**Verify:**
+
+```bash
+SPOD=$(kubectl get pod -n bookinfo -l app=sleep -o jsonpath='{.items[0].metadata.name}')
+kubectl -n bookinfo exec "$SPOD" -- \
+  curl -s http://productpage:9080/productpage -o /dev/null -w "%{http_code}\n"
+# 200
+kubectl logs "$SPOD" -n bookinfo -c istio-proxy | tail -3
+# 200 response code, no UC flag
+```
+
+<details><summary>Solution</summary>
+
+`productpage-strict` enforces STRICT mTLS on `productpage`, but `productpage-notls` sends `tls.mode: DISABLE` from the client. The server resets the plaintext connection — Envoy records `UC`.
+
+Fix by changing the DestinationRule to `ISTIO_MUTUAL`:
+
+```bash
+kubectl patch destinationrule productpage-notls -n bookinfo \
+  --type merge \
+  -p '{"spec":{"trafficPolicy":{"tls":{"mode":"ISTIO_MUTUAL"}}}}'
+```
+
+After verifying the 200 response, clean up the task resources to avoid affecting subsequent tasks:
+
+```bash
+kubectl delete peerauthentication productpage-strict -n bookinfo
+kubectl delete destinationrule productpage-notls -n bookinfo
+```
+
+</details>
+
+---
+
+### Task 3: Fix 403 RBAC — AuthorizationPolicy denies reviews traffic (5 pts)
+
+**Setup (not part of the task):**
+
+```bash
+kubectl apply -f - <<EOF
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: reviews-deny-all
+  namespace: bookinfo
+spec:
+  selector:
+    matchLabels:
+      app: reviews
+  action: DENY
+  rules:
+    - {}
+EOF
+```
+
+Customers report `403 RBAC: access denied` on `reviews` in `bookinfo`. Identify the policy causing the denial and remove it.
+
+**Time target:** 5 min
+
+**Docs:** [Authorization Policy](https://istio.io/v1.31/docs/reference/config/security/authorization-policy/) (search: "AuthorizationPolicy DENY")
+
+**Verify:**
+
+```bash
+SPOD=$(kubectl get pod -n bookinfo -l app=sleep -o jsonpath='{.items[0].metadata.name}')
+kubectl -n bookinfo exec "$SPOD" -- \
+  curl -s http://reviews:9080/reviews/1 -o /dev/null -w "%{http_code}\n"
+# 200
+```
+
+<details><summary>Solution</summary>
+
+```bash
+# Step 1 — identify the policy with RBAC debug logs
+RPOD=$(kubectl get pod -n bookinfo -l app=reviews,version=v1 \
+  -o jsonpath='{.items[0].metadata.name}')
+istioctl proxy-config log "$RPOD".bookinfo --level rbac:debug
+
+SPOD=$(kubectl get pod -n bookinfo -l app=sleep -o jsonpath='{.items[0].metadata.name}')
+kubectl -n bookinfo exec "$SPOD" -- \
+  curl -s http://reviews:9080/reviews/1 -o /dev/null
+kubectl logs "$RPOD" -n bookinfo -c istio-proxy | grep -i "denied\|rbac"
+# enforced denied, matched policy ... reviews-deny-all ...
+
+# Step 2 — reset log level
+istioctl proxy-config log "$RPOD".bookinfo -r
+
+# Step 3 — remove the deny policy
+kubectl delete authorizationpolicy reviews-deny-all -n bookinfo
+```
+
+</details>
+
+---
+
+### Task 4: Fix 503 UH — subset label matches no pods (5 pts)
+
+**Setup (not part of the task):**
+
+```bash
+kubectl apply -f - <<EOF
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: ratings-subsets
+  namespace: bookinfo
+spec:
+  host: ratings
+  subsets:
+    - name: v2
+      labels:
+        version: v2
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: ratings-v2
+  namespace: bookinfo
+spec:
+  hosts:
+    - ratings
+  http:
+    - route:
+        - destination:
+            host: ratings
+            subset: v2
+            port:
+              number: 9080
+EOF
+```
+
+Customers report `503 UH` on `ratings` in `bookinfo`. Use `istioctl proxy-config endpoint` to trace the pipeline. Find the cause and fix it.
+
+**Time target:** 6 min
+
+**Docs:** [Debugging Envoy and Istiod](https://istio.io/v1.31/docs/ops/diagnostic-tools/proxy-cmd/) (search: "proxy-config endpoint UH healthy")
+
+**Verify:**
+
+```bash
+SPOD=$(kubectl get pod -n bookinfo -l app=sleep -o jsonpath='{.items[0].metadata.name}')
+kubectl -n bookinfo exec "$SPOD" -- \
+  curl -s http://ratings:9080/ratings/1 -o /dev/null -w "%{http_code}\n"
+# 200
+```
+
+<details><summary>Solution</summary>
+
+Trace the pipeline from the sleep pod:
+
+```bash
+SPOD=$(kubectl get pod -n bookinfo -l app=sleep -o jsonpath='{.items[0].metadata.name}')
+
+# Step 1 — confirm no healthy endpoints for the v2 subset
+istioctl proxy-config endpoint "$SPOD".bookinfo \
+  --cluster "outbound|9080|v2|ratings.bookinfo.svc.cluster.local"
+# No entries — no pod has label version=v2
+
+# Step 2 — check actual pod labels
+kubectl get pods -n bookinfo -l app=ratings --show-labels
+# version=v1 only
+```
+
+No pod carries label `version=v2`. Fix by correcting the DestinationRule subset label to match running pods, then removing the VirtualService override:
+
+```bash
+kubectl delete virtualservice ratings-v2 -n bookinfo
+kubectl delete destinationrule ratings-subsets -n bookinfo
+```
+
+</details>
 
 ---
 

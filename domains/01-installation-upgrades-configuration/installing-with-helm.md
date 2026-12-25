@@ -187,38 +187,18 @@ kubectl delete namespace istio-system
 
 ---
 
-## Practice Example
+## Minimal Example
 
-**Task:** Install Istio 1.31.6 with Helm and enable access logging.
+The three-chart install order: base → istiod → gateway.
 
 ```bash
-# 1. Add the repo
-helm repo add istio https://blob.istio.io/istio-release/charts
-helm repo update
-
-# 2. Create the namespace
 kubectl create namespace istio-system
-
-# 3. Install base (CRDs)
-helm install istio-base istio/base \
-  -n istio-system \
-  --set defaultRevision=default \
-  --version 1.31.6
-
-# 4. Install control plane
-helm install istiod istio/istiod \
-  -n istio-system \
-  --set meshConfig.accessLogFile=/dev/stdout \
-  --wait \
-  --version 1.31.6
-
-# 5. Verify
+helm install istio-base istio/base -n istio-system --set defaultRevision=default --version 1.31.6
+helm install istiod istio/istiod -n istio-system --set meshConfig.accessLogFile=/dev/stdout --wait --version 1.31.6
 kubectl get pods -n istio-system
 ```
 
-**Explanation:** Setting `defaultRevision=default` during the base install wires up the validating
-webhook so invalid Istio resources (bad `VirtualService`, etc.) are rejected at admission time
-rather than silently ignored.
+See the full guided walkthrough in [Lab 02 — Install with Helm](../../labs/01-installation-upgrades-configuration/lab-02-install-with-helm.md).
 
 ---
 
@@ -233,11 +213,28 @@ rather than silently ignored.
 
 ---
 
+## Exam Focus
+
+- **Curriculum:** Understand Helm-based Istio installation; know chart names, install order, and Helm-to-istioctl migration.
+- **Typical task:** Exam hosts do **not** have `helm` installed. The exam install path is always `istioctl install`. Know the chart order (base → istiod → gateway) conceptually, but on exam day use `istioctl`.
+- **Fastest approach (on exam):**
+  1. `istioctl x precheck`
+  2. `istioctl install --set profile=default -y`
+  3. `kubectl get pods -n istio-system`
+- **Find it in the docs:** [Install with Helm](https://istio.io/v1.31/docs/setup/install/helm/) (search: `helm install istio`) — read for understanding only; not the exam execution path.
+- **Common traps:**
+  - `helm` is not on exam hosts; attempting `helm install` will fail — use `istioctl install` instead.
+  - Install order matters: `istio/base` (CRDs) **must** come before `istio/istiod`; skipping base causes istiod to fail because the CRDs are missing.
+  - `helm delete` does **not** remove CRDs; leftover CRDs can interfere with a fresh reinstall.
+  - The 1.31 Helm repo is `https://blob.istio.io/istio-release/charts`; the old GCP URL no longer works.
+  - During `helm upgrade`, any value not explicitly passed is reset to the chart default — always re-pass `meshConfig` values on upgrade.
+
+---
+
 ## Study Resources
 
 - [Istio 1.31 — Install with Helm](https://istio.io/v1.31/docs/setup/install/helm/)
 - [Istio 1.31 — Configuration Profiles](https://istio.io/v1.31/docs/setup/additional-setup/config-profiles/)
-- [Helm documentation](https://helm.sh/docs/)
 
 ## Hands-On Practice
 

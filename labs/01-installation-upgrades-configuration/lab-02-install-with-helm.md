@@ -20,7 +20,12 @@ By the end of this lab you will be able to:
 
 ## Estimated Time
 
-25 minutes.
+40 minutes.
+
+> **Exam environment note:** Helm is lab setup only; `helm` and the Helm chart repository are not
+> available on the exam hosts. The exam installation path is `istioctl install`. Know the chart
+> install order (`base` → `istiod` → `gateway`) for conceptual understanding. Exam-Style Tasks in
+> this lab use only `kubectl` and `istioctl`.
 
 ---
 
@@ -243,6 +248,92 @@ head -40 istiod-manifest.yaml
    and delete them.
 2. `helm template` does not apply the manifest; you must run `kubectl apply` separately and
    create the namespace manually first.
+
+</details>
+
+---
+
+## Exam-Style Tasks
+
+The tasks below run against the cluster state at the end of Part 5: Helm-managed Istio with `istiod`
+(access logging + tracing enabled) and the ingress gateway in `istio-ingress`. Tasks use only
+`kubectl` and `istioctl` — no `helm` commands.
+
+### Task 1: Generate the default profile manifest (5 pts)
+
+Generate the Kubernetes manifests for the `default` profile to `/tmp/default-manifest.yaml` using
+`istioctl manifest generate`. Count how many `Deployment` objects the manifest contains.
+
+**Time target:** 4 min
+
+**Docs:** [Configuration Profiles](https://istio.io/v1.31/docs/setup/additional-setup/config-profiles/) (search: `istioctl manifest generate`)
+
+**Verify:**
+
+```bash
+grep "^kind: Deployment" /tmp/default-manifest.yaml | wc -l
+# Expected: 2  (istiod + istio-ingressgateway)
+```
+
+<details><summary>Solution</summary>
+
+```bash
+istioctl manifest generate --set profile=default > /tmp/default-manifest.yaml
+grep "^kind: Deployment" /tmp/default-manifest.yaml | wc -l
+```
+
+Expected output: `2`
+
+</details>
+
+### Task 2: Confirm istiod is not injected (5 pts)
+
+Verify that `istiod` pods in `istio-system` show `1/1` READY (no Envoy sidecar injected into the
+control plane namespace).
+
+**Time target:** 4 min
+
+**Docs:** [Install with istioctl](https://istio.io/v1.31/docs/setup/install/istioctl/) (search: `verify install`)
+
+**Verify:**
+
+```bash
+kubectl get pod -l app=istiod -n istio-system
+# Expected: istiod-... 1/1 Running (not 2/2)
+```
+
+<details><summary>Solution</summary>
+
+```bash
+kubectl get pod -l app=istiod -n istio-system
+kubectl get namespace istio-system --show-labels | grep istio-injection
+# istio-system does not carry istio-injection=enabled, so istiod runs without a sidecar
+```
+
+</details>
+
+### Task 3: Enable sidecar injection for the default namespace (5 pts)
+
+Label the `default` namespace for automatic sidecar injection and verify the label is set.
+This namespace may remain labelled after cleanup.
+
+**Time target:** 4 min
+
+**Docs:** [Automatic sidecar injection](https://istio.io/v1.31/docs/setup/additional-setup/sidecar-injection/) (search: `istio-injection namespace label`)
+
+**Verify:**
+
+```bash
+kubectl get namespace default --show-labels | grep "istio-injection=enabled"
+# Expected: default  Active  ... istio-injection=enabled ...
+```
+
+<details><summary>Solution</summary>
+
+```bash
+kubectl label namespace default istio-injection=enabled
+kubectl get namespace default --show-labels
+```
 
 </details>
 
