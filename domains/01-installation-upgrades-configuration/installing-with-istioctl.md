@@ -28,29 +28,55 @@ what resource limits are set. A profile is an `IstioOperator` YAML file baked in
 | Profile | Use case | Key components |
 | ------- | -------- | -------------- |
 | `default` | Production clusters | istiod, ingress gateway |
-| `demo` | Feature evaluation and tutorials | istiod, ingress gateway, egress gateway (larger resource limits) |
+| `demo` | Feature evaluation and tutorials | istiod, ingress gateway, egress gateway; access logging on, lower resource requests |
 | `minimal` | Control plane only, gateway managed separately | istiod only |
 | `ambient` | Ambient mode (ztunnel + CNI) | istiod, CNI, ztunnel |
 | `empty` | Custom base; deploy nothing by default | none |
 | `preview` | Experimental features | istiod (unstable) |
 
-List all available profiles:
+> **Removed in 1.31:** `istioctl profile list`, `istioctl profile dump` and
+> `istioctl profile diff` no longer exist (`istioctl profile` returns `unknown command`).
+> Inspect profiles with the files in the release archive and `istioctl manifest generate`.
+
+List the built-in profiles (they ship in the release archive you downloaded):
 
 ```bash
-istioctl profile list
+ls istio-1.31.6/manifests/profiles/
 ```
 
-Dump the full configuration of a profile to inspect its values:
+```text
+ambient.yaml  default.yaml  demo.yaml  empty.yaml  minimal.yaml  openshift-ambient.yaml  openshift.yaml  preview.yaml  remote.yaml  stable.yaml
+```
+
+See which components a profile selects, and its Helm value overlay:
 
 ```bash
-istioctl profile dump demo
+cat istio-1.31.6/manifests/profiles/demo.yaml
+cat istio-1.31.6/manifests/charts/base/files/profile-demo.yaml
 ```
 
-Compare two profiles to see the differences:
+Render everything a profile would install, without touching the cluster:
 
 ```bash
-istioctl profile diff default demo
+istioctl manifest generate --set profile=demo > demo-manifest.yaml
 ```
+
+Compare two profiles by the Deployments they create (a `>` line exists only in `demo`):
+
+```bash
+diff \
+  <(istioctl manifest generate --set profile=default | awk '/^kind: Deployment$/{f=1} f&&/^  name:/{print $2; f=0}' | sort) \
+  <(istioctl manifest generate --set profile=demo    | awk '/^kind: Deployment$/{f=1} f&&/^  name:/{print $2; f=0}' | sort)
+```
+
+```text
+0a1
+> istio-egressgateway
+```
+
+The profiles are also listed, with the components each one installs, in the
+[Installation Configuration Profiles](https://archive.istio.io/v1.31/docs/setup/additional-setup/config-profiles/)
+page of the docs, which is available during the exam.
 
 ### The `istioctl install` Command
 

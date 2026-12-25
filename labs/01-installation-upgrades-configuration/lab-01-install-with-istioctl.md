@@ -50,9 +50,19 @@ client version: 1.31.6
 
 The first line is expected before Istio is installed.
 
+List the built-in profiles that ship in the release archive (you are inside `istio-1.31.6`):
+
+```bash
+ls manifests/profiles/
+```
+
+```text
+ambient.yaml  default.yaml  demo.yaml  empty.yaml  minimal.yaml  openshift-ambient.yaml  openshift.yaml  preview.yaml  remote.yaml  stable.yaml
+```
+
 **Questions:**
 
-1. What command lists all built-in profiles?
+1. Where do you find the built-in profiles? (`istioctl profile list` no longer exists in 1.31.)
 2. What is the difference between the `default` and `demo` profiles?
 
 ---
@@ -313,10 +323,13 @@ In this lab you:
 
 <summary>Part 1 — Questions</summary>
 
-1. `istioctl profile list`
-2. `default` enables istiod and an ingress gateway with minimal resource use.
-   `demo` also enables an egress gateway and uses higher resource limits and tracing/logging
-   defaults suitable for feature demonstrations.
+1. The profiles are the YAML files in `manifests/profiles/` of the release archive, and are
+   listed in the "Installation Configuration Profiles" page of the docs. Use
+   `istioctl manifest generate --set profile=<name>` to see everything a profile installs.
+2. `default` installs istiod and an ingress gateway. `demo` also installs an egress gateway,
+   enables access logging to `/dev/stdout`, adds extension providers for tracing and logging,
+   and uses lower resource requests (for example `10m` CPU and `40Mi` memory for the egress
+   gateway, against `100m` and `128Mi` for the default ingress gateway) so it fits on small clusters.
 
 </details>
 

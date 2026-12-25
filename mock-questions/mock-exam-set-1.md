@@ -151,11 +151,15 @@ istiod-...                              1/1     Running   0          ...
 istioctl install --set profile=demo -y
 ```
 
-Verify with `istioctl verify-install` for a detailed health check:
+Verify the installation (`istioctl verify-install` no longer exists in 1.31):
 
 ```bash
-istioctl verify-install
+kubectl get pods -n istio-system
+istioctl version
 ```
+
+All three pods (`istiod`, `istio-ingressgateway`, `istio-egressgateway`) should be `Running`,
+and `istioctl version` should report 1.31.6 for both the client and the control plane.
 
 **Common mistakes:** Using `--set profile=minimal` (no gateways) or `default`
 (no egress gateway) when the task asks for `demo`. The `demo` profile enables
