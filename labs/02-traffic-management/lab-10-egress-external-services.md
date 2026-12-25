@@ -20,7 +20,7 @@ By the end of this lab you will be able to:
 
 ## Estimated Time
 
-30 minutes
+45 minutes
 
 ---
 
@@ -68,6 +68,7 @@ kubectl get configmap istio -n istio-system -o jsonpath='{.data.mesh}' | \
 
 ```bash
 istioctl install \
+  --set profile=demo \
   --set meshConfig.outboundTrafficPolicy.mode=REGISTRY_ONLY \
   -y
 ```
@@ -387,6 +388,152 @@ the mesh through the egress gateway. The external service uses a fixed IP `203.0
 3. Create the VirtualService routing mesh traffic to the egress gateway and then to
    `api.example.com`.
 4. Verify with `istioctl proxy-config cluster` that the sidecar can see the route.
+
+---
+
+## Exam-Style Tasks
+
+The following tasks assume the cluster state at the end of Part 6: outbound policy is
+`REGISTRY_ONLY`, ServiceEntry `httpbin-ext` and VirtualService `httpbin-ext` exist in
+`default`, and the egress gateway resources (`istio-egressgateway` Gateway,
+`egressgateway-for-httpbin` DestinationRule, `direct-httpbin-through-egress` VirtualService)
+exist in `istio-system`.
+
+### Task 1: Register a new external service (5 pts)
+
+In namespace `default`, create a ServiceEntry named `ifconfig-ext` for host `ifconfig.me`,
+port 80, protocol HTTP, resolution DNS, location MESH\_EXTERNAL. The outbound policy is
+`REGISTRY_ONLY`. Do not modify existing resources.
+
+**Time target:** 5 min
+
+**Docs:** [Accessing External Services](https://istio.io/v1.31/docs/tasks/traffic-management/egress/egress-control/) (search: "ServiceEntry")
+
+**Verify**
+
+```bash
+kubectl get serviceentry ifconfig-ext -n default
+# NAME           HOSTS          LOCATION        RESOLUTION   AGE
+# ifconfig-ext   ["ifconfig.me"] MESH_EXTERNAL   DNS          ...
+kubectl exec deploy/sleep -- curl -s -o /dev/null -w "%{http_code}\n" http://ifconfig.me/
+# 200
+```
+
+<details>
+<summary>Solution</summary>
+
+```bash
+kubectl apply -f - <<EOF
+apiVersion: networking.istio.io/v1
+kind: ServiceEntry
+metadata:
+  name: ifconfig-ext
+  namespace: default
+spec:
+  hosts:
+    - ifconfig.me
+  ports:
+    - number: 80
+      name: http
+      protocol: HTTP
+  location: MESH_EXTERNAL
+  resolution: DNS
+EOF
+```
+
+</details>
+
+### Task 2: Add retry policy to an existing VirtualService (8 pts)
+
+The VirtualService `httpbin-ext` in namespace `default` sets a 3-second timeout for
+`httpbin.org`. Update it to also include a retry policy: 3 attempts, 1-second per-try
+timeout, retryOn `gateway-error,connect-failure`. Preserve the existing 3-second timeout.
+
+**Time target:** 7 min
+
+**Docs:** [VirtualService API reference](https://istio.io/v1.31/docs/reference/config/networking/virtual-service/) (search: "HTTPRetry retries")
+
+**Verify**
+
+```bash
+kubectl get virtualservice httpbin-ext -n default \
+  -o jsonpath='{.spec.http[0].retries.attempts}{"\n"}'
+# 3
+kubectl get virtualservice httpbin-ext -n default \
+  -o jsonpath='{.spec.http[0].timeout}{"\n"}'
+# 3s
+```
+
+<details>
+<summary>Solution</summary>
+
+```bash
+kubectl apply -f - <<EOF
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: httpbin-ext
+  namespace: default
+spec:
+  hosts:
+    - httpbin.org
+  http:
+    - timeout: 3s
+      retries:
+        attempts: 3
+        perTryTimeout: 1s
+        retryOn: "gateway-error,connect-failure"
+      route:
+        - destination:
+            host: httpbin.org
+            port:
+              number: 80
+EOF
+```
+
+</details>
+
+### Task 3: Confirm egress gateway routing (7 pts)
+
+Verify that traffic from `sleep` (namespace `default`) to `httpbin.org:80` passes through
+the egress gateway. No resource changes are needed.
+
+Check (a) the sleep sidecar cluster list to confirm `httpbin.org` is known, and (b) that
+the egress gateway itself lists `httpbin.org` in its cluster table. Then send a live request
+and confirm it returns 200.
+
+**Time target:** 8 min
+
+**Docs:** [Egress Gateways](https://istio.io/v1.31/docs/tasks/traffic-management/egress/egress-gateway/) (search: "istioctl proxy-config cluster")
+
+**Verify**
+
+```bash
+istioctl proxy-config cluster deploy/sleep | grep httpbin.org
+# outbound|80||httpbin.org  ...  STRICT_DNS  ...
+istioctl proxy-config cluster deploy/istio-egressgateway -n istio-system | grep httpbin.org
+# outbound|80||httpbin.org  ...
+kubectl exec deploy/sleep -- curl -s -o /dev/null -w "%{http_code}\n" \
+  http://httpbin.org/status/200
+# 200
+```
+
+<details>
+<summary>Solution</summary>
+
+This is a read-only verification task. The cluster entry for `httpbin.org` should appear
+on both the `sleep` sidecar and the egress gateway because the ServiceEntry `httpbin-ext`
+is in namespace `default` (visible mesh-wide) and the egress gateway's route is configured
+by `direct-httpbin-through-egress` in `istio-system`.
+
+```bash
+istioctl proxy-config cluster deploy/sleep | grep httpbin.org
+istioctl proxy-config cluster deploy/istio-egressgateway -n istio-system | grep httpbin.org
+kubectl exec deploy/sleep -- curl -s -o /dev/null -w "%{http_code}\n" \
+  http://httpbin.org/status/200
+```
+
+</details>
 
 ---
 

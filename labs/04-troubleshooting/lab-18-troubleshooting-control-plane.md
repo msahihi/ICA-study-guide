@@ -18,7 +18,7 @@ By the end of this lab you will be able to:
 
 ## Estimated Time
 
-30 minutes.
+45 minutes.
 
 ---
 
@@ -290,6 +290,180 @@ istioctl x precheck --from-version 1.30
 4. Fix it and confirm the next pod gets a sidecar.
 
 **Hints:** Check both the namespace labels and the mutating webhook configuration. `kubectl describe` on a fresh pod often surfaces webhook-related events.
+
+---
+
+## Exam-Style Tasks
+
+### Task 1: Fix pod-level injection override (5 pts)
+
+**Setup (not part of the task):**
+
+```bash
+kubectl create namespace lab18-task
+kubectl label namespace lab18-task istio-injection=enabled
+kubectl run httpbin --image=mccutchen/go-httpbin:latest \
+  -n lab18-task \
+  --labels='sidecar.istio.io/inject=false'
+```
+
+Pod `httpbin` in namespace `lab18-task` shows `1/1` READY despite the namespace injection label. The team needs it in the mesh for mTLS. Find the cause and fix it.
+
+**Time target:** 4 min
+
+**Docs:** [Sidecar Injection](https://istio.io/v1.31/docs/setup/additional-setup/sidecar-injection/) (search: "per-pod injection override")
+
+**Verify:**
+
+```bash
+kubectl get pod httpbin -n lab18-task
+# NAME      READY   STATUS    RESTARTS   AGE
+# httpbin   2/2     Running   0          20s
+```
+
+<details><summary>Solution</summary>
+
+The pod carries the label `sidecar.istio.io/inject=false`, which overrides the namespace injection setting. Delete the pod and recreate it without the override label:
+
+```bash
+kubectl delete pod httpbin -n lab18-task
+kubectl run httpbin --image=mccutchen/go-httpbin:latest -n lab18-task
+kubectl get pod httpbin -n lab18-task
+```
+
+</details>
+
+---
+
+### Task 2: Fix IST0123 — namespace has both injection labels (5 pts)
+
+**Setup (not part of the task):**
+
+```bash
+kubectl create namespace lab18-dual
+kubectl label namespace lab18-dual istio-injection=enabled
+kubectl label namespace lab18-dual 'istio.io/rev=1-31'
+```
+
+`istioctl analyze` reports IST0123 on namespace `lab18-dual`. Fix the injection label conflict.
+
+**Time target:** 4 min
+
+**Docs:** [Canary Upgrades](https://istio.io/v1.31/docs/setup/upgrade/canary/) (search: "revision label canary injection")
+
+**Verify:**
+
+```bash
+istioctl analyze --namespace lab18-dual
+# ✔ No validation issues found when analyzing namespace: lab18-dual.
+kubectl get namespace lab18-dual --show-labels
+```
+
+<details><summary>Solution</summary>
+
+Having both `istio-injection=enabled` and `istio.io/rev=<rev>` on the same namespace is a misconfiguration. Remove one label. To keep the default revision, remove the revision label:
+
+```bash
+kubectl label namespace lab18-dual 'istio.io/rev-'
+```
+
+To keep the pinned revision instead, remove the default injection label:
+
+```bash
+kubectl label namespace lab18-dual istio-injection-
+```
+
+</details>
+
+---
+
+### Task 3: Verify sidecar certificate validity (5 pts)
+
+**Setup (not part of the task):** None. Use the `bookinfo` namespace in its current state.
+
+Verify that the `productpage` pod in `bookinfo` holds an active, non-expired workload certificate and trust root. Confirm the SPIFFE identity namespace and service account match the pod.
+
+**Time target:** 4 min
+
+**Docs:** [Istio Security Architecture](https://istio.io/v1.31/docs/concepts/security/) (search: "SPIFFE identity SVID")
+
+**Verify:**
+
+```bash
+PPOD=$(kubectl get pod -n bookinfo -l app=productpage \
+  -o jsonpath='{.items[0].metadata.name}')
+istioctl proxy-config secret "$PPOD".bookinfo
+# RESOURCE NAME   TYPE        STATUS   VALID CERT  ...
+# default         Cert Chain  ACTIVE   true        ...
+# ROOTCA          CA          ACTIVE   true        ...
+```
+
+<details><summary>Solution</summary>
+
+```bash
+PPOD=$(kubectl get pod -n bookinfo -l app=productpage \
+  -o jsonpath='{.items[0].metadata.name}')
+
+# Check certificate status
+istioctl proxy-config secret "$PPOD".bookinfo
+```
+
+Both `default` (workload cert chain) and `ROOTCA` (trust root) must show `STATUS: ACTIVE` and `VALID CERT: true`. The `NOT AFTER` date must be in the future.
+
+The SPIFFE identity follows the format `spiffe://cluster.local/ns/<namespace>/sa/<serviceaccount>`. For `productpage` in `bookinfo` the expected identity is `spiffe://cluster.local/ns/bookinfo/sa/bookinfo-productpage`. Confirm the identity from the pod's service account:
+
+```bash
+kubectl get pod "$PPOD" -n bookinfo \
+  -o jsonpath='{.spec.serviceAccountName}'
+# bookinfo-productpage
+```
+
+</details>
+
+---
+
+### Task 4: Diagnose injection eligibility with check-inject (5 pts)
+
+**Setup (not part of the task):**
+
+```bash
+kubectl create namespace lab18-check
+kubectl create deployment httpbin --image=mccutchen/go-httpbin:latest \
+  -n lab18-check
+```
+
+Pods in namespace `lab18-check` start with `1/1` READY. Use `istioctl experimental check-inject` to identify why injection is not occurring. Fix the namespace configuration so new pods receive sidecars.
+
+**Time target:** 5 min
+
+**Docs:** [Sidecar Injection](https://istio.io/v1.31/docs/setup/additional-setup/sidecar-injection/) (search: "check-inject diagnostic")
+
+**Verify:**
+
+```bash
+kubectl get pod -n lab18-check
+# httpbin-...  2/2  Running  ...
+istioctl proxy-status | grep lab18-check
+```
+
+<details><summary>Solution</summary>
+
+```bash
+# Step 1 — diagnose
+istioctl experimental check-inject -n lab18-check deployment/httpbin
+# Output shows: pod not injected; namespace lacks injection label
+
+# Step 2 — fix
+kubectl label namespace lab18-check istio-injection=enabled
+
+# Step 3 — restart to trigger injection
+kubectl -n lab18-check rollout restart deployment/httpbin
+
+# Step 4 — verify
+kubectl get pod -n lab18-check
+```
+
+</details>
 
 ---
 

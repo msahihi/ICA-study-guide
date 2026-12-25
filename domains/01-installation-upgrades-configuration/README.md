@@ -5,8 +5,9 @@
 Domain 1 covers the full lifecycle of an Istio control plane: installing it on a Kubernetes cluster,
 choosing between the sidecar and ambient data plane models, customizing the installation to suit
 your environment, and keeping it up to date with minimal disruption. These tasks make up 20% of the
-ICA exam and are tested hands-on, so you must be comfortable running `istioctl` and `helm` commands
-against a live cluster.
+ICA exam and are tested hands-on, so you must be comfortable running `istioctl` commands against a live
+cluster. Helm is covered for understanding, but it is not on the list of tools pre-installed on the
+exam hosts (`kubectl`, `istioctl`, `yq`, `curl`, `wget`).
 
 Istio 1.31.x (specifically **1.31.6** in these materials) supports two installation paths — `istioctl`
 and Helm — and two data plane modes — sidecar and ambient. The exam heavily emphasizes `istioctl`
@@ -22,7 +23,7 @@ path. In-place is simpler but riskier, and the exam expects you to know when eac
 - [Installing Istio with istioctl](installing-with-istioctl.md) — profiles, `istioctl install`,
   IstioOperator, verification
 - [Installing Istio with Helm](installing-with-helm.md) — chart repository, install order,
-  `base`/`istiod`/`gateway` charts
+  `base`/`istiod`/`gateway` charts (lab setup only; Helm is not on the exam hosts)
 - [Sidecar and Ambient Modes](sidecar-and-ambient-modes.md) — architecture comparison, when to use
   each mode, enabling ambient
 - [Customizing Your Installation](customizing-installation.md) — IstioOperator API, `--set`,

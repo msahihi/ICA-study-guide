@@ -1,6 +1,6 @@
 # Mock Exam Questions
 
-Practice exams to assess your exam readiness. The real Istio Certified Associate (ICA) exam is a 2-hour, performance-based exam: you complete hands-on tasks on a live cluster instead of answering multiple-choice questions. These mock exams follow the same style.
+Practice exams to assess your exam readiness. The real Istio Certified Associate (ICA) exam is a 2-hour, performance-based exam with 15-20 tasks (these mocks have 16): you complete hands-on tasks on a live cluster instead of answering multiple-choice questions. These mock exams follow the same style.
 
 ## Available Mock Exams
 
@@ -21,12 +21,12 @@ Practice exams to assess your exam readiness. The real Istio Certified Associate
 
 ## Scoring
 
-Each task has a point value, and the values add up to 100. The official passing score is not published, so this guide uses 70% as a working benchmark.
+Each task has a point value, and the values add up to 100. The official passing score is 68%, so treat 68% as the minimum and aim higher.
 
-- **90-100%**: Excellent! Ready for the exam
-- **75-89%**: Good! Review weak areas
-- **60-74%**: Fair. More study needed
-- **Below 60%**: Review all domains thoroughly
+- **85-100%**: Ready for the exam
+- **68-84%**: Passing, but a bad day could fail you. Review weak areas
+- **55-67%**: Not yet. More study needed
+- **Below 55%**: Review all domains thoroughly
 
 ## Tips
 

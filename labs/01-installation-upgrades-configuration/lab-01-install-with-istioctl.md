@@ -19,7 +19,7 @@ By the end of this lab you will be able to:
 
 ## Estimated Time
 
-20 minutes.
+35 minutes.
 
 ---
 
@@ -50,9 +50,19 @@ client version: 1.31.6
 
 The first line is expected before Istio is installed.
 
+List the built-in profiles that ship in the release archive (you are inside `istio-1.31.6`):
+
+```bash
+ls manifests/profiles/
+```
+
+```text
+ambient.yaml  default.yaml  demo.yaml  empty.yaml  minimal.yaml  openshift-ambient.yaml  openshift.yaml  preview.yaml  remote.yaml  stable.yaml
+```
+
 **Questions:**
 
-1. What command lists all built-in profiles?
+1. Where do you find the built-in profiles? (`istioctl profile list` no longer exists in 1.31.)
 2. What is the difference between the `default` and `demo` profiles?
 
 ---
@@ -268,6 +278,93 @@ kubectl get pods -n istio-system -l app.kubernetes.io/name=prometheus
 
 ---
 
+## Exam-Style Tasks
+
+The tasks below run against the cluster state at the end of Part 5: Istio `demo` installed with
+access logging, `bookinfo` and `sleep` running in `default`, `httpbin` running in `staging`.
+Tasks are independent and non-destructive to the running installation.
+
+### Task 1: Generate the minimal profile manifest (5 pts)
+
+Generate the full Kubernetes manifest for the `minimal` profile to `/tmp/minimal-manifest.yaml`.
+Count how many `Deployment` objects the manifest contains.
+
+**Time target:** 4 min
+
+**Docs:** [Configuration Profiles](https://istio.io/v1.31/docs/setup/additional-setup/config-profiles/) (search: `istioctl manifest generate`)
+
+**Verify:**
+
+```bash
+grep "^kind: Deployment" /tmp/minimal-manifest.yaml | wc -l
+# Expected: 1  (only istiod; minimal profile has no gateways)
+```
+
+<details><summary>Solution</summary>
+
+```bash
+istioctl manifest generate --set profile=minimal > /tmp/minimal-manifest.yaml
+grep "^kind: Deployment" /tmp/minimal-manifest.yaml | wc -l
+```
+
+Expected output: `1`
+
+</details>
+
+### Task 2: Verify proxy sync with istiod (5 pts)
+
+Use `istioctl proxy-status` to list all Envoy sidecars connected to istiod.
+Confirm that every Pod in the `default` namespace appears in the output.
+
+**Time target:** 4 min
+
+**Docs:** [Troubleshooting](https://istio.io/v1.31/docs/ops/diagnostic-tools/proxy-cmd/) (search: `proxy-status`)
+
+**Verify:**
+
+```bash
+istioctl proxy-status | grep "\.default "
+# Expected: one line per bookinfo/sleep pod showing SYNCED or current status
+```
+
+<details><summary>Solution</summary>
+
+```bash
+istioctl proxy-status
+# Review the NAME column; every pod.default should be listed
+istioctl proxy-status | grep "\.default "
+```
+
+</details>
+
+### Task 3: Enable sidecar injection for a new namespace (5 pts)
+
+Create a namespace named `exam-test` and label it for automatic sidecar injection.
+Verify the label is set. This namespace may remain after cleanup.
+
+**Time target:** 4 min
+
+**Docs:** [Automatic sidecar injection](https://istio.io/v1.31/docs/setup/additional-setup/sidecar-injection/) (search: `sidecar injection namespace label`)
+
+**Verify:**
+
+```bash
+kubectl get namespace exam-test --show-labels | grep "istio-injection=enabled"
+# Expected: exam-test  Active  ... istio-injection=enabled ...
+```
+
+<details><summary>Solution</summary>
+
+```bash
+kubectl create namespace exam-test
+kubectl label namespace exam-test istio-injection=enabled
+kubectl get namespace exam-test --show-labels
+```
+
+</details>
+
+---
+
 ## Cleanup
 
 Remove the resources created in this lab:
@@ -313,10 +410,13 @@ In this lab you:
 
 <summary>Part 1 — Questions</summary>
 
-1. `istioctl profile list`
-2. `default` enables istiod and an ingress gateway with minimal resource use.
-   `demo` also enables an egress gateway and uses higher resource limits and tracing/logging
-   defaults suitable for feature demonstrations.
+1. The profiles are the YAML files in `manifests/profiles/` of the release archive, and are
+   listed in the "Installation Configuration Profiles" page of the docs. Use
+   `istioctl manifest generate --set profile=<name>` to see everything a profile installs.
+2. `default` installs istiod and an ingress gateway. `demo` also installs an egress gateway,
+   enables access logging to `/dev/stdout`, adds extension providers for tracing and logging,
+   and uses lower resource requests (for example `10m` CPU and `40Mi` memory for the egress
+   gateway, against `100m` and `128Mi` for the default ingress gateway) so it fits on small clusters.
 
 </details>
 

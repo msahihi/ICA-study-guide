@@ -17,11 +17,11 @@ By the end of this lab you will be able to:
 - Istio not currently installed (clean cluster or run cleanup from Lab 04).
 - `istioctl` for both **1.30.10** (old) and **1.31.6** (new) on your machine.
 - Istio version target: upgrading **1.30.10 → 1.31.6**.
-- Approximately 30 minutes.
+- Approximately 45 minutes.
 
 ## Estimated Time
 
-30 minutes.
+45 minutes.
 
 ---
 
@@ -338,6 +338,131 @@ kubectl rollout restart deployment -n default
 # 3. Verify
 istioctl proxy-status | grep default
 # All entries should show version 1.31.6
+```
+
+</details>
+
+---
+
+## Exam-Style Tasks
+
+### Task 1: Verify proxy versions on the upgraded cluster (5 pts)
+
+On host `base`, confirm that all sidecar proxies in namespace `default` are connected to
+`istiod-1-31-6` and running version `1.31.6`. Save the full `proxy-status` output to
+`/tmp/proxy-status.txt`.
+
+**Time target:** 4 min
+
+**Docs:** [Canary Upgrades](https://istio.io/v1.31/docs/setup/upgrade/canary/) (search: "proxy-status revision")
+
+**Verify:**
+
+```bash
+grep "\.default " /tmp/proxy-status.txt | head -3
+# Expected: lines showing istiod-1-31-6 and version 1.31.6
+
+grep "1\.30\." /tmp/proxy-status.txt
+# Expected: no output (no 1.30 proxies remain)
+```
+
+<details>
+<summary>Solution</summary>
+
+```bash
+istioctl proxy-status --revision=1-31-6 > /tmp/proxy-status.txt
+grep "\.default " /tmp/proxy-status.txt
+```
+
+</details>
+
+### Task 2: Create a revision tag and enroll a new namespace (8 pts)
+
+On host `base`, create a revision tag named `testing` that points to revision `1-31-6`. Create
+namespace `istio-testing` and configure it for sidecar injection via the `testing` tag (use
+`istio.io/rev=testing`, not `istio-injection=enabled`). Deploy a Pod named `probe` using image
+`curlimages/curl` running `sleep 3600` in namespace `istio-testing`.
+
+After this task: tag `testing` → `1-31-6`; namespace `istio-testing` has label
+`istio.io/rev=testing`; pod `probe` running in `istio-testing` with sidecar injected (READY 2/2).
+
+**Time target:** 6 min
+
+**Docs:** [Canary Upgrades](https://istio.io/v1.31/docs/setup/upgrade/canary/) (search: "revision tag set namespace")
+
+**Verify:**
+
+```bash
+kubectl get pod probe -n istio-testing
+# Expected: NAME   READY   STATUS    RESTARTS
+#           probe  2/2     Running   0
+
+istioctl tag list | grep testing
+# Expected: testing  1-31-6  istio-testing
+```
+
+<details>
+<summary>Solution</summary>
+
+```bash
+# Create the revision tag
+istioctl tag set testing --revision 1-31-6
+
+# Create and label the namespace
+kubectl create namespace istio-testing
+kubectl label namespace istio-testing istio.io/rev=testing
+
+# Deploy the probe pod
+kubectl run probe --image=curlimages/curl -n istio-testing -- sleep 3600
+
+# Wait for the pod to be ready
+kubectl wait pod/probe -n istio-testing --for=condition=Ready --timeout=60s
+kubectl get pod probe -n istio-testing
+```
+
+</details>
+
+### Task 3: Repoint the default tag and migrate namespace default to injection label (7 pts)
+
+On host `base`, the `default` revision tag currently points to revision `1-30-10` (now removed).
+Repoint it to revision `1-31-6` using `--overwrite`. Then migrate namespace `default` away from
+its hard-coded `istio.io/rev` label: replace it with `istio-injection=enabled` so the namespace
+uses the `default` tag. Restart all Deployments in `default` to verify injection still works.
+
+After this task: `default` tag → `1-31-6`; namespace `default` has `istio-injection=enabled` and
+no `istio.io/rev` label; all bookinfo Deployments are ready.
+
+**Time target:** 6 min
+
+**Docs:** [Canary Upgrades](https://istio.io/v1.31/docs/setup/upgrade/canary/) (search: "default revision tag overwrite")
+
+**Verify:**
+
+```bash
+istioctl tag list | grep "^default"
+# Expected: default  1-31-6  
+# (NAMESPACES column is empty: namespace uses istio-injection=enabled, not istio.io/rev=default)
+
+kubectl get namespace default --show-labels | grep "istio-injection=enabled"
+# Expected: shows the label
+
+kubectl get pods -n default
+# Expected: all pods Running 2/2
+```
+
+<details>
+<summary>Solution</summary>
+
+```bash
+# Repoint the default tag to the new revision
+istioctl tag set default --revision 1-31-6 --overwrite
+
+# Remove the hard-coded revision label; add the injection label
+kubectl label namespace default istio.io/rev- istio-injection=enabled
+
+# Restart bookinfo deployments
+kubectl rollout restart deployment -n default
+kubectl rollout status deployment -n default
 ```
 
 </details>

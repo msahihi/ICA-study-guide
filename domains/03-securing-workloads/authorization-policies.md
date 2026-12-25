@@ -238,21 +238,23 @@ spec:
 `selector`-based policies are ignored by waypoints. `targetRefs`-based policies are ignored by
 sidecar proxies.
 
-## Practice Example
+## Minimal Example
 
-Apply a deny-all baseline and incrementally allow traffic:
+Apply a deny-all baseline (empty ALLOW spec), then add a targeted ALLOW rule:
 
 ```yaml
-# Step 1: deny all requests in the default namespace
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
 metadata:
   name: allow-nothing
   namespace: default
 spec:
-  action: ALLOW
----
-# Step 2: allow GET from productpage SA to details
+  action: ALLOW    # no rules = deny all
+```
+
+Add a workload-scoped ALLOW to open one specific path:
+
+```yaml
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
 metadata:
@@ -274,9 +276,31 @@ spec:
         - "GET"
 ```
 
-**Explanation:** After `allow-nothing`, every workload denies all traffic. The `details-viewer`
-policy then opens exactly one path: GET requests from the productpage service account to the
-details workload. Any other caller or method is still denied.
+See [Lab 15 — Authorization Policies](../../labs/03-securing-workloads/lab-15-authorization-policies.md)
+for the full incremental walkthrough including DENY policies and namespace-level conditions.
+
+## Exam Focus
+
+- **Curriculum:** Securing Workloads — Apply and validate `AuthorizationPolicy` (ALLOW, DENY, AUDIT,
+  CUSTOM) for L4 and L7 access control.
+- **Typical task:** "In namespace `default`, block all traffic with an `allow-nothing` policy, then
+  allow `GET` requests to workload `app: payments` from service account `monitoring/prometheus`."
+- **Fastest approach:**
+  1. Apply `allow-nothing` (ALLOW, no rules) to establish the deny-all baseline in the namespace.
+  2. `kubectl apply -n <ns> -f <allow-policy>.yaml` — ALLOW with `selector`, `from.principals`, `to.methods`.
+  3. `kubectl exec <test-pod> -- curl http://<svc>:<port>/path -s -o /dev/null -w "%{http_code}"` to verify.
+  4. `istioctl x describe pod <name> -n <ns>` to confirm which policies are active.
+- **Find it in the docs:** [Istio 1.31 — AuthorizationPolicy reference](https://istio.io/v1.31/docs/reference/config/security/authorization-policy/)
+  (search: "authorization policy").
+- **Common traps:**
+  - `action: ALLOW` with **no rules** = deny-all, not allow-all; `action: ALLOW` with one **empty
+    rule** (`- {}`) = allow-all.
+  - `principals` and `namespaces` require **STRICT mTLS** (`PeerAuthentication` with `mode: STRICT`);
+    without it the sidecar cannot read the peer identity and the fields are silently ignored.
+  - **DENY always overrides ALLOW** — there is no ALLOW rule that overrides a DENY.
+  - A **namespace-scoped** policy (no `selector`) applies to all workloads in the namespace.
+  - For **ambient L7 policies**, `selector` is ignored — use `targetRefs` pointing at the waypoint
+    `Gateway`.
 
 ## Key Points to Remember
 

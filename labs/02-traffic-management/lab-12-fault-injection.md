@@ -23,7 +23,7 @@ kubectl apply -f istio-1.31.6/samples/bookinfo/networking/destination-rule-all.y
 
 ## Estimated Time
 
-20 minutes
+40 minutes
 
 ---
 
@@ -404,6 +404,186 @@ failures from the client. Check whether their plan works.
   `0.2^3 = 0.8%`. Compare that with what you measure.
 - Think about where the fault filter sits in Envoy's HTTP filter chain relative to the
   router, which is the component that performs retries.
+
+---
+
+## Exam-Style Tasks
+
+### Task 1: Inject a fixed delay on ratings (4 pts)
+
+Inject a `fixedDelay` of `5s` on **100%** of requests to the `ratings` service in namespace `default`, routing to subset `v1`. Verify with a timed curl request that the response takes at least 5 seconds and returns 200.
+
+**Time target:** 5 min
+
+**Docs:** [Fault Injection](https://istio.io/v1.31/docs/tasks/traffic-management/fault-injection/) (search: "fault injection delay")
+
+**Verify**
+
+```bash
+kubectl exec deploy/sleep -- \
+  curl -s -w "\nTime: %{time_total}s, Code: %{http_code}\n" -o /dev/null \
+  http://ratings:9080/ratings/1
+# Expected: Time: 5.XXs, Code: 200
+```
+
+<details><summary>Solution</summary>
+
+```bash
+kubectl apply -f - <<'EOF'
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: ratings
+  namespace: default
+spec:
+  hosts:
+    - ratings
+  http:
+    - fault:
+        delay:
+          fixedDelay: 5s
+          percentage:
+            value: 100.0
+      route:
+        - destination:
+            host: ratings
+            subset: v1
+EOF
+```
+
+The delay is applied by the **caller's sidecar** (here: `sleep`). The destination pod never sees a delayed request; the fault is entirely local to the calling proxy.
+
+</details>
+
+---
+
+### Task 2: Inject a partial abort fault on ratings (4 pts)
+
+Replace any existing fault on `ratings` with an HTTP `503` abort on **25%** of requests (routing to subset `v1`). Send 20 requests and confirm that approximately 5 return 503.
+
+**Time target:** 5 min
+
+**Docs:** [Fault Injection](https://istio.io/v1.31/docs/tasks/traffic-management/fault-injection/) (search: "fault injection abort")
+
+**Verify**
+
+```bash
+kubectl exec deploy/sleep -- \
+  sh -c 'for i in $(seq 1 20); do \
+    curl -s -o /dev/null -w "%{http_code}\n" http://ratings:9080/ratings/1; \
+  done | sort | uniq -c'
+# Expected: roughly 5 × 503 and 15 × 200
+```
+
+<details><summary>Solution</summary>
+
+```bash
+kubectl apply -f - <<'EOF'
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: ratings
+  namespace: default
+spec:
+  hosts:
+    - ratings
+  http:
+    - fault:
+        abort:
+          httpStatus: 503
+          percentage:
+            value: 25.0
+      route:
+        - destination:
+            host: ratings
+            subset: v1
+EOF
+```
+
+</details>
+
+---
+
+### Task 3: Trigger a timeout via fault injection on a downstream service (5 pts)
+
+Remove all faults from `ratings` (restore plain routing to subset `v1`). Then inject a `fixedDelay` of `7s` on 100% of requests to `details` (subset `v1`). Create a VirtualService for `productpage` routing to host `productpage` with a `timeout: 2s`. Verify that a request to `productpage:9080/productpage` returns 504 in approximately 2 seconds.
+
+**Time target:** 7 min
+
+**Docs:** [Fault Injection](https://istio.io/v1.31/docs/tasks/traffic-management/fault-injection/) (search: "fault injection timeout calling service")
+
+**Verify**
+
+```bash
+kubectl exec deploy/sleep -- \
+  curl -s -w "\nTime: %{time_total}s, Code: %{http_code}\n" -o /dev/null \
+  http://productpage:9080/productpage
+# Expected: Time: ~2.XXs, Code: 504
+```
+
+<details><summary>Solution</summary>
+
+```bash
+# Step 1: restore clean routing on ratings
+kubectl apply -f - <<'EOF'
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: ratings
+  namespace: default
+spec:
+  hosts:
+    - ratings
+  http:
+    - route:
+        - destination:
+            host: ratings
+            subset: v1
+EOF
+
+# Step 2: inject 7-second delay on details
+kubectl apply -f - <<'EOF'
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: details
+  namespace: default
+spec:
+  hosts:
+    - details
+  http:
+    - fault:
+        delay:
+          fixedDelay: 7s
+          percentage:
+            value: 100.0
+      route:
+        - destination:
+            host: details
+            subset: v1
+EOF
+
+# Step 3: add 2-second timeout on productpage
+kubectl apply -f - <<'EOF'
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: productpage
+  namespace: default
+spec:
+  hosts:
+    - productpage
+  http:
+    - timeout: 2s
+      route:
+        - destination:
+            host: productpage
+EOF
+```
+
+The 504 is returned because `productpage` calls `details` (delayed 7 seconds) and the `productpage` VirtualService timeout fires after 2 seconds. This works because the timeout is on the **calling** service's VirtualService (`productpage`), not on the same route that holds the fault (`details`). Placing both the fault and the timeout in the same route would not trigger the 504 — the fault filter runs before the router, so the router's timeout measures only the upstream response time after the delay completes.
+
+</details>
 
 ---
 

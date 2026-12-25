@@ -232,13 +232,12 @@ key-value pair (`[name:discovery]`).
 
 ---
 
-## Practice Example
+## Minimal Example
 
-**Task:** Customize an Istio installation to enable access logging, set resource limits on
-istiod, and enable the egress gateway.
+Enable access logging and the egress gateway in a single overlay file:
 
 ```yaml
-# custom-install.yaml
+# overlay.yaml
 apiVersion: install.istio.io/v1alpha1
 kind: IstioOperator
 metadata:
@@ -249,25 +248,17 @@ spec:
   meshConfig:
     accessLogFile: /dev/stdout
   components:
-    pilot:
-      k8s:
-        resources:
-          requests:
-            cpu: 200m
-            memory: 256Mi
     egressGateways:
       - name: istio-egressgateway
         enabled: true
 ```
 
 ```bash
-istioctl install -f custom-install.yaml --skip-confirmation
+istioctl install -f overlay.yaml --skip-confirmation
 kubectl get pods -n istio-system
 ```
 
-**Explanation:** The `default` profile is the base; the `IstioOperator` only overrides the
-specified fields. `pilot` maps to the `istiod` deployment. The egress gateway is added on top
-of what `default` already provides.
+See [Lab 04 — Customize Installation](../../labs/01-installation-upgrades-configuration/lab-04-customize-installation.md) for a full walkthrough.
 
 ---
 
@@ -279,6 +270,24 @@ of what `default` already provides.
 - Use `profile: empty` with a separate `IstioOperator` to add extra gateways without re-deploying.
 - `k8s.overlays` patches the final Kubernetes manifest after all other processing.
 - `values.*` passes settings to the underlying Helm layer.
+
+---
+
+## Exam Focus
+
+- **Curriculum:** Domain 1 — "Customize the Istio installation with the IstioOperator API"; configure mesh-wide settings.
+- **Typical task:** On host `base`, enable Envoy access logging to stdout and restrict outbound traffic to `REGISTRY_ONLY` on the existing Istio installation in `istio-system`.
+- **Fastest approach:**
+  1. Write `/tmp/overlay.yaml` with `spec.meshConfig.accessLogFile: /dev/stdout` and `spec.meshConfig.outboundTrafficPolicy.mode: REGISTRY_ONLY`.
+  2. Run `istioctl install -f /tmp/overlay.yaml --skip-confirmation`.
+  3. Verify: `kubectl get cm istio -n istio-system -o yaml | grep -E "accessLogFile|outboundTrafficPolicy"`.
+- **Find it in the docs:** [Customize Installation](https://istio.io/v1.31/docs/setup/additional-setup/customize-installation/) (search: "IstioOperator meshConfig accessLogFile").
+- **Common traps:**
+  - Using `profile: default` in a gateway-only overlay re-deploys istiod and all default components; use `profile: empty` when adding an extra gateway without touching the control plane.
+  - `istio-injection=enabled` on a namespace overrides `istio.io/rev`; remove it before adding a revision label.
+  - `components.pilot` in `IstioOperator` maps to the `istiod` Deployment, not a resource literally named `pilot`.
+  - `values.*` settings are passed to the underlying Helm layer and are not validated by the IstioOperator schema; typos silently have no effect.
+  - `istioctl manifest generate` only previews resources; it does **not** apply them to the cluster.
 
 ---
 

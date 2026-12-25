@@ -14,6 +14,7 @@
 6. [Quick Reference Tables](#quick-reference-tables)
 7. [Common Patterns & Best Practices](#common-patterns--best-practices)
 8. [Exam Tips](#exam-tips)
+9. [Speed Sheet](#speed-sheet)
 
 ---
 
@@ -214,6 +215,7 @@
 - First command: `istioctl analyze -A`
 - `istioctl validate` checks schema; `analyze` checks cross-resource references
 - IST0101 means a referenced resource (host, subset, gateway) does not exist
+- IST0173: a DestinationRule subset selects no pods (label typo); IST0174: a DestinationRule host matches no service; IST0132: a VirtualService host is not in the Gateway; IST0102: namespace not injected; IST0118: port name lacks a protocol prefix
 - Service port names need a protocol prefix (`http-`, `grpc-`, `tcp-`) or Istio treats the port as TCP
 - STRICT PeerAuthentication plus a DestinationRule with `tls.mode: DISABLE` gives 503 `UC`; with no DestinationRule, auto mTLS works
 - Do not combine `istio-injection=enabled` with `istio.io/rev`
@@ -346,6 +348,8 @@ kubectl run test --image=curlimages/curl --dry-run=client -o yaml -- sleep 3600
 ```
 
 ### Helm Install Order
+
+Helm is not on the exam hosts; know this order for understanding, and use `istioctl install` on the exam.
 
 ```bash
 helm repo add istio https://blob.istio.io/istio-release/charts
@@ -589,7 +593,10 @@ spec:
 
 ### General Test-Taking Strategy
 
-- The exam is 2 hours and hands-on; the official passing score and task count are not published, so check your exam portal
+- The exam is 2 hours, hands-on, 15-20 tasks; the passing score is 68%
+- Each task names a host: `ssh <host>`, do the work, then `exit` back to `base` (no nested SSH)
+- Tools on the hosts: `kubectl` (alias `k`), `istioctl`, `yq`, `curl`, `wget`, `man`. Helm is not listed
+- Allowed docs: `istio.io/docs`, `istio.io/blog`, `kubernetes.io/docs` only. GitHub and `helm.sh` are not allowed
 - Set `alias k=kubectl` and completion in the first minute
 - Read the whole task, noting the namespace, resource names and cluster context
 - Skip a task that stalls you after about 10 minutes; return to it later
@@ -600,7 +607,7 @@ spec:
 
 **Domain 1 (20%)**:
 
-- Install with `istioctl` and with Helm, from memory
+- Install with `istioctl` from memory; know the Helm order (base, istiod, gateway), but Helm is not on the exam hosts
 - Canary upgrade with revisions and `istioctl tag set`
 - Ambient enrollment label and waypoints
 
@@ -652,5 +659,71 @@ spec:
 - Run `istioctl analyze -A` after every change
 - Use `istioctl x describe pod` to see which policies apply to a workload
 - Test traffic from a `sleep` or `curl` pod inside the mesh
-- Check the official docs search for example YAML: [Istio 1.31 docs](https://archive.istio.io/v1.31/docs/)
+- Check the official docs search for example YAML: [Istio 1.31 docs](https://istio.io/v1.31/docs/)
 - Re-read the task before you move on, to confirm you used the exact names it asked for
+
+---
+
+## Speed Sheet
+
+The exam gives about 6-8 minutes per task. These patterns save the most time.
+
+**Set up in the first minute**:
+
+```bash
+alias k=kubectl
+source <(kubectl completion bash); complete -o default -F __start_kubectl k
+export do="--dry-run=client -o yaml"
+```
+
+**Generate, do not type**:
+
+```bash
+k create deployment web --image=nginx $do > web.yaml      # skeleton workload
+k create secret tls gw-cert --cert=tls.crt --key=tls.key -n istio-system
+k label namespace demo istio-injection=enabled --overwrite
+yq -i '.spec.hosts[0] = "reviews"' vs.yaml                # edit YAML in place
+```
+
+**Find YAML in the docs fast**: open a *Tasks* page for copy-ready YAML, a *Reference* page for field names and allowed values, and *Ops* for common problems. Skip Concepts pages on the exam. Prefix every path with `https://istio.io/v1.31/docs/`.
+
+| Exam task | Page |
+| --- | --- |
+| Ingress Gateway + VirtualService | [`tasks/traffic-management/ingress/ingress-control/`](https://istio.io/v1.31/docs/tasks/traffic-management/ingress/ingress-control/) |
+| TLS or mTLS at the gateway | [`tasks/traffic-management/ingress/secure-ingress/`](https://istio.io/v1.31/docs/tasks/traffic-management/ingress/secure-ingress/) |
+| Route by header or version | [`tasks/traffic-management/request-routing/`](https://istio.io/v1.31/docs/tasks/traffic-management/request-routing/) |
+| Weighted split | [`tasks/traffic-management/traffic-shifting/`](https://istio.io/v1.31/docs/tasks/traffic-management/traffic-shifting/) |
+| Fault injection | [`tasks/traffic-management/fault-injection/`](https://istio.io/v1.31/docs/tasks/traffic-management/fault-injection/) |
+| Timeout and retry | [`tasks/traffic-management/request-timeouts/`](https://istio.io/v1.31/docs/tasks/traffic-management/request-timeouts/) |
+| Circuit breaker | [`tasks/traffic-management/circuit-breaking/`](https://istio.io/v1.31/docs/tasks/traffic-management/circuit-breaking/) |
+| Mirroring | [`tasks/traffic-management/mirroring/`](https://istio.io/v1.31/docs/tasks/traffic-management/mirroring/) |
+| ServiceEntry, egress | [`tasks/traffic-management/egress/egress-control/`](https://istio.io/v1.31/docs/tasks/traffic-management/egress/egress-control/) |
+| Egress gateway | [`tasks/traffic-management/egress/egress-gateway/`](https://istio.io/v1.31/docs/tasks/traffic-management/egress/egress-gateway/) |
+| PeerAuthentication, mTLS | [`tasks/security/authentication/authn-policy/`](https://istio.io/v1.31/docs/tasks/security/authentication/authn-policy/) |
+| JWT | [`tasks/security/authentication/jwt-route/`](https://istio.io/v1.31/docs/tasks/security/authentication/jwt-route/), [`tasks/security/authorization/authz-jwt/`](https://istio.io/v1.31/docs/tasks/security/authorization/authz-jwt/) |
+| AuthorizationPolicy | [`tasks/security/authorization/authz-http/`](https://istio.io/v1.31/docs/tasks/security/authorization/authz-http/), [`tasks/security/authorization/authz-deny/`](https://istio.io/v1.31/docs/tasks/security/authorization/authz-deny/) |
+| Canary upgrade | [`setup/upgrade/canary/`](https://istio.io/v1.31/docs/setup/upgrade/canary/) |
+| Troubleshooting | [`ops/common-problems/network-issues/`](https://istio.io/v1.31/docs/ops/common-problems/network-issues/), [`ops/diagnostic-tools/istioctl-analyze/`](https://istio.io/v1.31/docs/ops/diagnostic-tools/istioctl-analyze/) |
+| Field tables | [`reference/config/networking/virtual-service/`](https://istio.io/v1.31/docs/reference/config/networking/virtual-service/), [`reference/config/networking/destination-rule/`](https://istio.io/v1.31/docs/reference/config/networking/destination-rule/), [`reference/config/security/authorization-policy/`](https://istio.io/v1.31/docs/reference/config/security/authorization-policy/), [`reference/config/security/peer_authentication/`](https://istio.io/v1.31/docs/reference/config/security/peer_authentication/) |
+
+**Docs workflow per task (about 60 seconds)**:
+
+1. Write down the namespace, resource names, hosts, ports and subsets from the task text.
+2. Open the matching page and copy the smallest block that works (copy button, or Ctrl+Shift+C in the exam terminal; paste with Ctrl+Shift+V).
+3. Skip the sample-app deployment steps (Bookinfo, httpbin): the exam workloads already exist. Copy only the Istio resources.
+4. Replace every sample name and namespace (`default`, `bookinfo`, `productpage`) with the ones in the task. This is the most common way to lose points.
+5. Apply, then verify with `istioctl analyze -n <ns>` and a `curl` from a `sleep` pod.
+
+**Docs habits**: keep one tab per domain open all exam; search with the resource name plus the verb (`VirtualService weighted`, `AuthorizationPolicy deny`, `PeerAuthentication port`); take the shape from the Tasks page and check unusual fields in the Reference page; use `k explain virtualservice.spec.http.retries` as an offline fallback.
+
+**Verify in under 30 seconds**:
+
+| Check | Command |
+| --- | --- |
+| Config is sane | `istioctl analyze -A` |
+| What applies to this pod | `istioctl x describe pod <pod> -n <ns>` |
+| Proxy has the config | `istioctl proxy-config routes <pod> -n <ns>` |
+| Actual behaviour | `k exec deploy/sleep -- curl -s -o /dev/null -w "%{http_code}\n" http://svc:port/path` |
+| Split ratio | `for i in $(seq 20); do k exec deploy/sleep -- curl -s http://svc/ ; done \| sort \| uniq -c` |
+
+**Typical mistakes that cost points**: wrong namespace, forgetting to label the namespace before creating pods, a secret in the wrong namespace, weights not summing to 100, and running `curl` from inside the `istio-proxy` container (it bypasses the mesh).

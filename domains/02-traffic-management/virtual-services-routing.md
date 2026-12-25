@@ -250,19 +250,16 @@ http:
       retryOn: "gateway-error,connect-failure,retriable-4xx"
 ```
 
-## Practice Example
+## Minimal Example
 
-**Scenario:** Route traffic for the `reviews` service so that:
-
-- Requests with the header `X-Version: v2` go to `subset: v2`
-- All other requests go to `subset: v1`
-- For v2 traffic, rewrite the `X-User` header to uppercase `USER`
+Route `reviews` traffic by header: requests with `x-track: beta` go to subset `v2`;
+all others go to subset `v1`.
 
 ```yaml
 apiVersion: networking.istio.io/v1
 kind: VirtualService
 metadata:
-  name: reviews-routing
+  name: reviews
   namespace: default
 spec:
   hosts:
@@ -270,12 +267,8 @@ spec:
   http:
     - match:
         - headers:
-            x-version:
-              exact: v2
-      headers:
-        request:
-          set:
-            USER: "true"
+            x-track:
+              exact: beta
       route:
         - destination:
             host: reviews
@@ -286,11 +279,9 @@ spec:
             subset: v1
 ```
 
-**Explanation:**
-
-- Two rules: the specific header-match rule first, then a catch-all.
-- The `headers.request.set` block overwrites the `USER` header for matched requests.
-- `subset: v1` and `subset: v2` are defined in a [DestinationRule](destination-rules-traffic-policies.md).
+The `v1` and `v2` subsets must be defined in a [DestinationRule](destination-rules-traffic-policies.md)
+for the `reviews` service. See [Lab 07 — Request Routing](../../labs/02-traffic-management/lab-07-request-routing.md)
+for a full guided walkthrough including URI rewrite, mirroring, and delegation.
 
 ## Key Points to Remember
 
@@ -303,11 +294,27 @@ spec:
 - Always define a catch-all (no-match) route at the bottom to avoid dropped traffic.
 - Verify with `istioctl proxy-config routes <pod> --name <virtual-host>`.
 
+## Exam Focus
+
+- **Curriculum:** Traffic Management — configure traffic routing using VirtualService; apply header-based routing, weighted traffic splitting, and URI rewriting.
+- **Typical task:** Route requests to service `reviews` in namespace `default` to subset `v2` when header `end-user: jason` is present and to subset `v1` for all other traffic. DestinationRules already exist.
+- **Fastest approach:**
+  1. `kubectl apply -f - <<EOF` — single VirtualService with header-match rule first, catch-all last
+  2. `kubectl get virtualservice reviews -n default`
+  3. `istioctl proxy-config routes deploy/productpage -n default --name "9080"` — verify the route table shows the match condition
+- **Find it in the docs:** [Request Routing](https://istio.io/v1.31/docs/tasks/traffic-management/request-routing/) (search: "request routing header match")
+- **Common traps:**
+  - Rules are **first-match wins** — a catch-all route placed before specific rules silently swallows all traffic.
+  - A `subset` in `destination` requires a matching DestinationRule subset; a missing or misspelled subset causes `503 NC` (no cluster found).
+  - Within a single `HTTPMatchRequest` object, all fields are AND; multiple objects in the `match` list are OR.
+  - Two VirtualServices targeting the same host in the same namespace produce undefined merge behavior — use one VirtualService per host.
+  - `gateways: [mesh]` restricts a rule to in-mesh sidecar traffic; for gateway-ingress traffic include the gateway name in the list.
+
 ## Study Resources
 
-- [Istio 1.31 — Request Routing task](https://archive.istio.io/v1.31/docs/tasks/traffic-management/request-routing/)
-- [Istio 1.31 — Mirroring task](https://archive.istio.io/v1.31/docs/tasks/traffic-management/mirroring/)
-- [VirtualService API reference](https://archive.istio.io/v1.31/docs/reference/config/networking/virtual-service/)
+- [Istio 1.31 — Request Routing task](https://istio.io/v1.31/docs/tasks/traffic-management/request-routing/)
+- [Istio 1.31 — Mirroring task](https://istio.io/v1.31/docs/tasks/traffic-management/mirroring/)
+- [VirtualService API reference](https://istio.io/v1.31/docs/reference/config/networking/virtual-service/)
 
 ## Hands-On Practice
 

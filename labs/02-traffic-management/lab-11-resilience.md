@@ -21,9 +21,14 @@ kubectl apply -f istio-1.31.6/samples/httpbin/httpbin.yaml
 kubectl apply -f istio-1.31.6/samples/sleep/sleep.yaml
 ```
 
+> **Exam environment note:** Exercise 3.2 deploys fortio from
+> `raw.githubusercontent.com` — this is lab setup only; Helm and GitHub
+> are not available on the exam hosts. Exam-Style Tasks in this lab assume
+> fortio was already deployed during the walkthrough.
+
 ## Estimated Time
 
-30 minutes
+45 minutes
 
 ---
 
@@ -396,6 +401,169 @@ istioctl proxy-config endpoint deploy/sleep \
 - Apply both resources.
 - Verify the DestinationRule using `istioctl proxy-config cluster`.
 - Send a delayed request (`/delay/4`) and confirm the VirtualService timeout triggers.
+
+---
+
+## Exam-Style Tasks
+
+The following tasks assume the cluster state at the end of Part 4: VirtualService `httpbin`
+in `default` routes traffic to subset `v1` with no timeout; DestinationRule `httpbin` in
+`default` has `maxConnections: 1`, `http1MaxPendingRequests: 1`, `consecutive5xxErrors: 1`,
+`baseEjectionTime: 10s` (after the patch in Exercise 4.1); fortio pod deployed in `default`.
+
+### Task 1: Add timeout and retries to a VirtualService (5 pts)
+
+In namespace `default`, update VirtualService `httpbin` to add a 3-second overall timeout
+and a retry policy: 2 attempts, 1-second per-try timeout, retryOn `gateway-error`.
+Preserve the existing route to subset `v1`.
+
+**Time target:** 5 min
+
+**Docs:** [Request Timeouts](https://istio.io/v1.31/docs/tasks/traffic-management/request-timeouts/) (search: "VirtualService timeout retries")
+
+**Verify**
+
+```bash
+kubectl get virtualservice httpbin -n default \
+  -o jsonpath='{.spec.http[0].timeout}{"\n"}'
+# 3s
+kubectl get virtualservice httpbin -n default \
+  -o jsonpath='{.spec.http[0].retries.attempts}{"\n"}'
+# 2
+```
+
+> **Note:** The `maxConnections: 1` from the DestinationRule applied in Exercise 3.1
+> can interfere with the timeout curl test. When a retry fires after `perTryTimeout`
+> expires, the previous connection is still counted against the pool of 1, causing the
+> retry itself to overflow immediately with 503. To confirm the 3-second timeout
+> fires correctly with curl, temporarily raise the connection pool limit:
+>
+> ```bash
+> kubectl patch destinationrule httpbin -n default --type=merge \
+>   -p '{"spec":{"trafficPolicy":{"connectionPool":{"tcp":{"maxConnections":10},"http":{"http1MaxPendingRequests":10}}}}}'
+> kubectl exec deploy/sleep -- \
+>   curl -s -w "\nCode: %{http_code}, Time: %{time_total}s\n" -o /dev/null \
+>   http://httpbin:8000/delay/5
+> # Code: 504, Time: 3.XXXs
+> ```
+
+<details>
+<summary>Solution</summary>
+
+```bash
+kubectl apply -f - <<EOF
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: httpbin
+  namespace: default
+spec:
+  hosts:
+    - httpbin
+  http:
+    - timeout: 3s
+      retries:
+        attempts: 2
+        perTryTimeout: 1s
+        retryOn: "gateway-error"
+      route:
+        - destination:
+            host: httpbin
+            subset: v1
+EOF
+```
+
+</details>
+
+### Task 2: Confirm circuit-breaker overflow with fortio (8 pts)
+
+The DestinationRule `httpbin` in `default` limits TCP to 1 connection and HTTP pending
+requests to 1. The fortio pod is already deployed in `default`. Run a load test with
+5 concurrent connections and 20 total requests against `http://httpbin:8000/get`. Confirm
+that the `upstream_rq_pending_overflow` counter on the fortio sidecar is positive.
+
+**Time target:** 7 min
+
+**Docs:** [Circuit Breaking](https://istio.io/v1.31/docs/tasks/traffic-management/circuit-breaking/) (search: "connectionPool upstream_rq_pending_overflow")
+
+**Verify**
+
+```bash
+FORTIO_POD=$(kubectl get pod -l app=fortio -o jsonpath='{.items[0].metadata.name}')
+kubectl exec "$FORTIO_POD" -c fortio -- \
+  /usr/bin/fortio load -c 5 -qps 0 -n 20 -loglevel warning \
+  http://httpbin:8000/get
+# Code 503 count > 0 in output
+kubectl exec "$FORTIO_POD" -c istio-proxy -- \
+  pilot-agent request GET stats | grep pending_overflow
+# upstream_rq_pending_overflow: <N>  where N > 0
+```
+
+<details>
+<summary>Solution</summary>
+
+No resource changes are needed. The DestinationRule `httpbin` already has the strict limits
+from Exercise 3.1. Run the fortio load test and read the stats:
+
+```bash
+FORTIO_POD=$(kubectl get pod -l app=fortio -o jsonpath='{.items[0].metadata.name}')
+
+kubectl exec "$FORTIO_POD" -c fortio -- \
+  /usr/bin/fortio load -c 5 -qps 0 -n 20 -loglevel warning \
+  http://httpbin:8000/get
+
+kubectl exec "$FORTIO_POD" -c istio-proxy -- \
+  pilot-agent request GET stats | grep pending_overflow
+```
+
+The 503 responses have response flag `UO` (upstream overflow) in the access log, not `5xx`
+from the application. The `upstream_rq_pending_overflow` counter confirms the circuit
+breaker tripped.
+
+</details>
+
+### Task 3: Trigger and confirm endpoint ejection (7 pts)
+
+In namespace `default`, using the `sleep` pod, send a single HTTP request to
+`http://httpbin:8000/status/500` to trigger the outlier detection configured in
+DestinationRule `httpbin` (`consecutive5xxErrors: 1`). Then verify via `istioctl proxy-config
+endpoint` that the httpbin endpoint is ejected.
+
+**Time target:** 7 min
+
+**Docs:** [Circuit Breaking](https://istio.io/v1.31/docs/tasks/traffic-management/circuit-breaking/) (search: "outlierDetection ejected")
+
+**Verify**
+
+```bash
+kubectl exec deploy/sleep -- curl -s -o /dev/null -w "%{http_code}\n" \
+  http://httpbin:8000/status/500
+# 500
+istioctl proxy-config endpoint deploy/sleep \
+  --cluster "outbound|8000|v1|httpbin.default.svc.cluster.local"
+# ENDPOINT  STATUS   OUTLIER CHECK  CLUSTER
+# 10.x.x.x  HEALTHY  FAILED         outbound|8000|v1|httpbin.default.svc.cluster.local
+```
+
+<details>
+<summary>Solution</summary>
+
+```bash
+# Step 1: trigger a 500 to satisfy consecutive5xxErrors: 1
+kubectl exec deploy/sleep -- curl -s -o /dev/null -w "%{http_code}\n" \
+  http://httpbin:8000/status/500
+
+# Step 2: check ejection status
+istioctl proxy-config endpoint deploy/sleep \
+  --cluster "outbound|8000|v1|httpbin.default.svc.cluster.local"
+```
+
+`OUTLIER CHECK: FAILED` means the endpoint has been ejected by outlier detection. It
+returns to the pool after `baseEjectionTime` (currently 10 s after the patch in Exercise
+4.1). The `STATUS` column remains `HEALTHY` because that reflects the EDS health from the
+control plane, not the runtime ejection state.
+
+</details>
 
 ---
 

@@ -18,7 +18,7 @@ By the end of this lab you will be able to:
 
 ## Estimated Time
 
-30 minutes.
+45 minutes.
 
 ---
 
@@ -287,10 +287,245 @@ Error: 1 error occurred:
 
 ---
 
+## Exam-Style Tasks
+
+### Task 1: Enable sidecar injection in a namespace (5 pts)
+
+**Setup (not part of the task):**
+
+```bash
+kubectl create namespace lab17-task
+kubectl create deployment httpbin --image=mccutchen/go-httpbin:latest -n lab17-task
+```
+
+Pods in namespace `lab17-task` show `1/1` READY. The team needs sidecars for mTLS. Enable sidecar injection and ensure running pods are injected.
+
+**Time target:** 4 min
+
+**Docs:** [Sidecar Injection](https://istio.io/v1.31/docs/setup/additional-setup/sidecar-injection/) (search: "namespace injection label")
+
+**Verify:**
+
+```bash
+kubectl get pod -n lab17-task
+# NAME          READY   STATUS    RESTARTS   AGE
+# httpbin-...   2/2     Running   0          20s
+istioctl analyze --namespace lab17-task
+# ✔ No validation issues found when analyzing namespace: lab17-task.
+```
+
+<details><summary>Solution</summary>
+
+```bash
+kubectl label namespace lab17-task istio-injection=enabled
+kubectl -n lab17-task rollout restart deployment
+kubectl get pod -n lab17-task
+```
+
+The namespace lacked the `istio-injection=enabled` label (`istioctl analyze` reports IST0102). The rollout restart recreates pods so the mutating webhook injects the sidecar.
+
+</details>
+
+---
+
+### Task 2: Fix IST0101 — VirtualService references missing subset (5 pts)
+
+**Setup (not part of the task):**
+
+```bash
+kubectl apply -f - <<EOF
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: ratings-broken
+  namespace: lab17
+spec:
+  hosts:
+    - ratings
+  http:
+    - route:
+        - destination:
+            host: ratings
+            subset: premium
+            port:
+              number: 9080
+EOF
+```
+
+`istioctl analyze -n lab17` reports IST0101 on VirtualService `ratings-broken` referencing subset `premium`. Customers report 503 on `ratings` in `lab17`. Fix the analysis error.
+
+**Time target:** 5 min
+
+**Docs:** [Configuration Analysis Messages](https://istio.io/v1.31/docs/reference/config/analysis/) (search: "IST0101 ReferencedResourceNotFound")
+
+**Verify:**
+
+```bash
+istioctl analyze --namespace lab17
+# ✔ No validation issues found when analyzing namespace: lab17.
+```
+
+<details><summary>Solution</summary>
+
+Option A — delete the broken VirtualService (fastest):
+
+```bash
+kubectl delete virtualservice ratings-broken -n lab17
+```
+
+Option B — add the missing DestinationRule so the subset reference is satisfied:
+
+```bash
+kubectl apply -f - <<EOF
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: ratings
+  namespace: lab17
+spec:
+  host: ratings
+  subsets:
+    - name: premium
+      labels:
+        version: v1
+EOF
+```
+
+Confirm with `istioctl analyze --namespace lab17` before moving on.
+
+</details>
+
+---
+
+### Task 3: Fix IST0173 — DestinationRule subset selector matches no pods (5 pts)
+
+**Setup (not part of the task):**
+
+```bash
+# Remove any leftover reviews DR/VS from Part 3 to avoid a merge conflict
+kubectl delete destinationrule reviews -n lab17 --ignore-not-found
+kubectl delete virtualservice reviews -n lab17 --ignore-not-found
+
+kubectl apply -f - <<EOF
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: reviews-task3
+  namespace: lab17
+spec:
+  host: reviews
+  subsets:
+    - name: v1
+      labels:
+        version: wrong-label
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: reviews-task3
+  namespace: lab17
+spec:
+  hosts:
+    - reviews
+  http:
+    - route:
+        - destination:
+            host: reviews
+            subset: v1
+            port:
+              number: 9080
+EOF
+```
+
+`istioctl analyze -n lab17` reports IST0173 on DestinationRule `reviews-task3` in `lab17`. Traffic to `reviews` returns 503 `UH`. Fix the subset selector.
+
+**Time target:** 5 min
+
+**Docs:** [Configuration Analysis Messages](https://istio.io/v1.31/docs/reference/config/analysis/) (search: "IST0173")
+
+**Verify:**
+
+```bash
+istioctl analyze --namespace lab17
+# ✔ No validation issues found when analyzing namespace: lab17.
+```
+
+<details><summary>Solution</summary>
+
+Check the actual pod labels first:
+
+```bash
+kubectl get pods -n lab17 -l app=reviews --show-labels
+# version=v1  (bookinfo reviews pods carry version=v1/v2/v3)
+```
+
+Correct the subset label to match running pods:
+
+```bash
+kubectl apply -f - <<EOF
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: reviews-task3
+  namespace: lab17
+spec:
+  host: reviews
+  subsets:
+    - name: v1
+      labels:
+        version: v1
+EOF
+```
+
+</details>
+
+---
+
+### Task 4: Fix IST0118 — Service port not under naming convention (5 pts)
+
+**Setup (not part of the task):**
+
+```bash
+kubectl patch service reviews -n lab17 \
+  --type json \
+  -p '[{"op":"replace","path":"/spec/ports/0/name","value":"web"}]'
+```
+
+`istioctl analyze -n lab17` reports IST0118 on Service `reviews` in `lab17`. HTTP-level Istio features are not available. Fix the port name.
+
+**Time target:** 4 min
+
+**Docs:** [Protocol Selection](https://istio.io/v1.31/docs/ops/configuration/traffic-management/protocol-selection/) (search: "port name naming convention")
+
+**Verify:**
+
+```bash
+istioctl analyze --namespace lab17
+# ✔ No validation issues found when analyzing namespace: lab17.
+kubectl get service reviews -n lab17 -o jsonpath='{.spec.ports[0].name}'
+# http-web  (or http, http2, grpc — any protocol-prefixed name)
+```
+
+<details><summary>Solution</summary>
+
+Rename the port to begin with a protocol prefix:
+
+```bash
+kubectl patch service reviews -n lab17 \
+  --type json \
+  -p '[{"op":"replace","path":"/spec/ports/0/name","value":"http-web"}]'
+```
+
+Istio infers the application protocol from the port name prefix. A bare name like `web` defaults to TCP, disabling HTTP routing features such as retries, fault injection, and header matching.
+
+</details>
+
+---
+
 ## Cleanup
 
 ```bash
-kubectl delete namespace lab17
+kubectl delete namespace lab17 lab17-task
 rm -f /tmp/bad-dr.yaml
 ```
 

@@ -259,25 +259,21 @@ If this ConfigMap is missing or empty in a workload namespace, sidecars in that 
 
 ---
 
-## Practice Example
+## Minimal Example
 
-**Scenario:** After deploying bookinfo, `kubectl get pod -n bookinfo` shows all pods without an `istio-proxy` container.
+Diagnose sidecar injection failure in namespace `lab18`:
 
 ```bash
-# Step 1 — Check the namespace label
-kubectl get namespace bookinfo --show-labels
-# Missing istio-injection=enabled
-
-# Step 2 — Add the label and redeploy
-kubectl label namespace bookinfo istio-injection=enabled
-kubectl -n bookinfo rollout restart deployment
-
-# Step 3 — Verify sidecars are now present
-kubectl get pod -n bookinfo
+kubectl get namespace lab18 --show-labels
+# Missing istio-injection=enabled label
+kubectl label namespace lab18 istio-injection=enabled
+kubectl -n lab18 rollout restart deployment
+kubectl get pod -n lab18
 # READY column should show 2/2 for injected pods
+istioctl proxy-status | grep lab18
 ```
 
-**Explanation:** Without the namespace injection label, the mutating webhook does not inject the `istio-proxy` container. Existing pods are not re-injected automatically; a rollout restart is required.
+See [Lab 18 — Troubleshooting the Control Plane](../../labs/04-troubleshooting/lab-18-troubleshooting-control-plane.md) for a full walkthrough.
 
 ---
 
@@ -290,6 +286,25 @@ kubectl get pod -n bookinfo
 - `istioctl proxy-config secret` shows the SPIFFE identity and certificate expiry for a sidecar.
 - ControlZ (`istioctl dashboard controlz`) lets you change istiod log levels at runtime.
 - Always `istioctl version` to check client/server version alignment before troubleshooting further.
+
+---
+
+## Exam Focus
+
+- **Curriculum:** Troubleshooting (20%) — verify istiod health; diagnose sidecar injection failures; inspect proxy sync state with `istioctl proxy-status`; read sidecar certificates and SPIFFE identity.
+- **Typical task:** "Pods in namespace `lab18` start with `1/1` READY. The team requires mTLS. Find and fix the control plane configuration issue."
+- **Fastest approach:**
+  1. `kubectl -n istio-system get pod -l app=istiod` — confirm istiod is running and ready
+  2. `kubectl get namespace <ns> --show-labels` — check for the injection label
+  3. `kubectl label namespace <ns> istio-injection=enabled && kubectl -n <ns> rollout restart deployment` — fix and re-inject
+  4. `istioctl proxy-status` — confirm the new pods appear in the connected proxy list
+- **Find it in the docs:** [Sidecar Injection](https://istio.io/v1.31/docs/setup/additional-setup/sidecar-injection/) (search: "namespace injection label")
+- **Common traps:**
+  - Using the **annotation** `istio-injection: enabled` instead of the **label** `istio-injection=enabled` — injection silently does not happen.
+  - Forgetting `kubectl rollout restart` after adding the label — existing pods are not re-injected automatically.
+  - Both `istio-injection=enabled` and `istio.io/rev=<rev>` on the same namespace (IST0123) — only one injection label should be active.
+  - A pod with the label `sidecar.istio.io/inject: "false"` overrides the namespace-level setting regardless of the namespace label.
+  - `istioctl proxy-status` during a canary upgrade only shows proxies connected to the default revision; use `--revision <rev>` to see revision-specific proxies.
 
 ---
 

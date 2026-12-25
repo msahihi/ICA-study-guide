@@ -201,13 +201,10 @@ trafficPolicy:
         caCertificates: /etc/ssl/certs/ca-bundle.crt
 ```
 
-## Practice Example
+## Minimal Example
 
-**Scenario:** Configure the `ratings` service with:
-
-- Two subsets: `v1` (label `version: v1`) and `v2` (label `version: v2`)
-- Global policy: LEAST_REQUEST load balancing, max 50 concurrent TCP connections
-- Outlier detection: eject after 3 consecutive 5xx errors, 15 s interval, 60 s ejection time
+DestinationRule for `ratings` with two subsets, `LEAST_REQUEST` load balancing,
+connection pool, and outlier detection:
 
 ```yaml
 apiVersion: networking.istio.io/v1
@@ -237,13 +234,8 @@ spec:
         version: v2
 ```
 
-**Explanation:**
-
-- The global `trafficPolicy` applies to all subsets unless overridden at the subset level.
-- `consecutive5xxErrors: 3` means three consecutive 5xx responses from a single endpoint
-  will cause it to be ejected for at least 60 seconds.
-- `maxEjectionPercent: 100` allows all endpoints to be ejected, which is useful for
-  aggressive circuit-breaking scenarios.
+For connection pool, outlier detection, and load balancing walk-throughs, see
+[Lab 08 — DestinationRules](../../labs/02-traffic-management/lab-08-destination-rules.md).
 
 ## Key Points to Remember
 
@@ -254,11 +246,32 @@ spec:
 - Port-level settings override (not merge with) the top-level `trafficPolicy` for that port.
 - Use `istioctl proxy-config cluster <pod> --fqdn <host>` to verify DestinationRule is applied.
 
+## Exam Focus
+
+- **Curriculum:** Traffic Management — configure traffic policies using DestinationRule:
+  load balancing, connection pool / circuit breaking, outlier detection, TLS settings, subsets.
+- **Typical task:** Create a DestinationRule named `reviews` in namespace `default` with
+  subsets `v1` and `v2`, `LEAST_REQUEST` load balancing, and outlier detection ejecting
+  after 5 consecutive 5xx errors with a 30-second ejection time.
+- **Fastest approach:**
+  1. `kubectl apply -f - <<EOF ... EOF` with the complete DestinationRule YAML.
+  2. `kubectl get destinationrule reviews -n default` to confirm creation.
+  3. `istioctl proxy-config cluster deploy/sleep --fqdn reviews.default.svc.cluster.local` to verify the policy is applied.
+- **Find it in the docs:** "Circuit Breaking" at
+  [https://istio.io/v1.31/docs/tasks/traffic-management/circuit-breaking/](https://istio.io/v1.31/docs/tasks/traffic-management/circuit-breaking/)
+  (search: "DestinationRule connectionPool outlierDetection").
+- **Common traps:**
+  - A VirtualService referencing a subset not in the DestinationRule → 503 `NC` (no healthy upstream).
+  - `STRICT` PeerAuthentication combined with DestinationRule `tls.mode: DISABLE` → 503 `UC`.
+  - Connection pool overflow → 503 `UO` (UpstreamOverflow), not an application-level 5xx.
+  - `portLevelSettings` overrides (not merges) the top-level `trafficPolicy` for that port — un-repeated fields revert to defaults.
+  - Locality failover (`localityLbSetting`) requires `outlierDetection` to be configured — without it, failover never triggers.
+
 ## Study Resources
 
-- [Istio 1.31 — Circuit Breaking task](https://archive.istio.io/v1.31/docs/tasks/traffic-management/circuit-breaking/)
-- [Istio 1.31 — Locality Load Balancing](https://archive.istio.io/v1.31/docs/tasks/traffic-management/locality-load-balancing/)
-- [DestinationRule API reference](https://archive.istio.io/v1.31/docs/reference/config/networking/destination-rule/)
+- [Istio 1.31 — Circuit Breaking task](https://istio.io/v1.31/docs/tasks/traffic-management/circuit-breaking/)
+- [Istio 1.31 — Locality Load Balancing](https://istio.io/v1.31/docs/tasks/traffic-management/locality-load-balancing/)
+- [DestinationRule API reference](https://istio.io/v1.31/docs/reference/config/networking/destination-rule/)
 
 ## Hands-On Practice
 

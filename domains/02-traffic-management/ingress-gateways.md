@@ -266,10 +266,10 @@ istioctl proxy-config listeners deploy/istio-ingressgateway -n istio-system
 istioctl proxy-config routes deploy/istio-ingressgateway -n istio-system --name http.8080
 ```
 
-## Practice Example
+## Minimal Example
 
-**Scenario:** Expose the `httpbin` service in the `default` namespace on port 80, accepting
-any hostname.
+Expose the `httpbin` service in `default` on port 8080 via the ingress gateway,
+accepting any hostname.
 
 ```yaml
 apiVersion: networking.istio.io/v1
@@ -303,15 +303,11 @@ spec:
         - destination:
             host: httpbin
             port:
-              number: 8000
+              number: 8080
 ```
 
-**Explanation:**
-
-- The Gateway listens on port 80 and accepts traffic for any host (`"*"`).
-- The VirtualService routes all HTTP traffic through that gateway to `httpbin:8000`.
-- Because `hosts` uses `"*"` in both resources, any `Host` header is accepted — useful
-  when testing with `curl` from an IP address.
+See [Lab 06 — Ingress Gateway](../../labs/02-traffic-management/lab-06-ingress-gateway.md)
+for a full guided walkthrough with TLS, path rewrites, and Kubernetes Gateway API examples.
 
 ## Key Points to Remember
 
@@ -323,12 +319,29 @@ spec:
 - Use `istioctl analyze` to catch misconfigured gateways instantly.
 - `istioctl proxy-config` shows the resulting Envoy config — the definitive source of truth.
 
+## Exam Focus
+
+- **Curriculum:** Traffic Management — configure ingress gateways; expose mesh services to external clients using Gateway and VirtualService resources.
+- **Typical task:** Create a Gateway named `demo-gw` in `istio-system` listening on port 80 for host `demo.example.com` and a VirtualService named `demo-vs` in namespace `demo-ns` routing to service `demo` on port 8080.
+- **Fastest approach:**
+  1. `kubectl apply -f - <<EOF` — combine Gateway and VirtualService in one manifest
+  2. `kubectl get gw demo-gw -n istio-system` — confirm the Gateway was created
+  3. `istioctl analyze -n demo-ns` — catch misconfigured hosts or missing selectors
+  4. `curl -s -o /dev/null -w "%{http_code}" -H "Host: demo.example.com" http://localhost:8080/`
+- **Find it in the docs:** [Ingress Gateways](https://istio.io/v1.31/docs/tasks/traffic-management/ingress/ingress-control/) (search: "ingress gateway virtualservice")
+- **Common traps:**
+  - `selector` in a Gateway matches pod *labels* (use `istio: ingressgateway`), not Service names or Deployment names.
+  - The VirtualService `gateways` field takes `<namespace>/<name>` format; dropping the namespace prefix can silently mismatch when the VS and Gateway are in different namespaces.
+  - `hosts` in Gateway servers and in the VirtualService must be compatible; `"*"` in the VirtualService requires `"*"` (not a specific hostname) in the Gateway server.
+  - `gw` is the `kubectl` shortname for `gateways.networking.istio.io`; `gtw` is the shortname for `gateways.gateway.networking.k8s.io` (Kubernetes Gateway API). They are different resources.
+  - TLS settings (`mode`, `credentialName`) belong on the Gateway server, not the VirtualService.
+
 ## Study Resources
 
-- [Istio 1.31 — Ingress Gateways task](https://archive.istio.io/v1.31/docs/tasks/traffic-management/ingress/ingress-control/)
-- [Istio 1.31 — Kubernetes Gateway API task](https://archive.istio.io/v1.31/docs/tasks/traffic-management/ingress/gateway-api/)
-- [Gateway API reference](https://archive.istio.io/v1.31/docs/reference/config/networking/gateway/)
-- [VirtualService API reference](https://archive.istio.io/v1.31/docs/reference/config/networking/virtual-service/)
+- [Istio 1.31 — Ingress Gateways task](https://istio.io/v1.31/docs/tasks/traffic-management/ingress/ingress-control/)
+- [Istio 1.31 — Kubernetes Gateway API task](https://istio.io/v1.31/docs/tasks/traffic-management/ingress/gateway-api/)
+- [Gateway API reference](https://istio.io/v1.31/docs/reference/config/networking/gateway/)
+- [VirtualService API reference](https://istio.io/v1.31/docs/reference/config/networking/virtual-service/)
 
 ## Hands-On Practice
 

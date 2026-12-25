@@ -53,6 +53,8 @@ istioctl analyze -A --suppress "IST0102=Namespace default"
 | IST0123 | NamespaceMultipleInjectionLabels | Namespace has both `istio-injection` and `istio.io/rev` labels |
 | IST0127 | NoMatchingWorkloadsFound | A selector does not match any pods |
 | IST0132 | VirtualServiceHostNotFoundInGateway | A VirtualService `gateways` field references a Gateway that does not expose that host |
+| IST0173 | DestinationRule subset selects no pods | A DestinationRule subset label selector matches no running pod; routes to that subset return 503 `UH` at runtime |
+| IST0174 | DestinationRule host matches no service | The DestinationRule `host` field does not match any service in the mesh service registry |
 
 **Enabling continuous analysis in-cluster:**
 
@@ -208,6 +210,71 @@ kubectl get pods -n bookinfo -l app=reviews,version=v1
 istioctl analyze --namespace bookinfo
 ```
 
+#### IST0173 — DestinationRule Subset Selects No Pods
+
+`istioctl analyze` reports IST0173 when a DestinationRule subset has a `labels` selector that matches no running pod in the target namespace. The subset exists in the DestinationRule, so IST0101 is not triggered, but the endpoint list at runtime is empty.
+
+**Example broken state:**
+
+```yaml
+subsets:
+  - name: v1
+    labels:
+      version: v1-typo    # no pod has this label
+```
+
+**Result at runtime:** Requests routed to that subset receive 503 `UH` (no healthy upstream hosts) because Envoy finds zero healthy endpoints.
+
+**Diagnosis:**
+
+```bash
+# Check actual pod labels
+kubectl get pods -n bookinfo -l app=reviews --show-labels
+
+# Confirm the analysis message
+istioctl analyze --namespace bookinfo
+# Error [IST0173] (DestinationRule bookinfo/reviews) Subset selector ...
+```
+
+**Fix:** Update the subset `labels` to match the pods' actual label values, then rerun analysis:
+
+```yaml
+subsets:
+  - name: v1
+    labels:
+      version: v1    # matches pod label version=v1
+```
+
+---
+
+#### IST0174 — DestinationRule Host Not in Service Registry
+
+`istioctl analyze` reports IST0174 when the DestinationRule `host` field does not match any Kubernetes service (or ServiceEntry) in the mesh. The DestinationRule applies to nothing.
+
+**Example broken state:**
+
+```yaml
+spec:
+  host: reviews-typo    # no Kubernetes Service named reviews-typo
+```
+
+**Diagnosis:**
+
+```bash
+# List actual services in the namespace
+kubectl get service -n bookinfo
+
+# Run analysis to surface IST0174
+istioctl analyze --namespace bookinfo
+# Error [IST0174] (DestinationRule bookinfo/reviews-typo) host not found ...
+```
+
+**Fix:** Correct the `host` field to match an existing service name, or delete the stale DestinationRule:
+
+```bash
+kubectl delete destinationrule reviews-typo -n bookinfo
+```
+
 ---
 
 ### PeerAuthentication and DestinationRule TLS Conflicts
@@ -287,23 +354,26 @@ Expected log line format:
 
 ---
 
-## Practice Example
+## Minimal Example
 
-**Scenario:** Requests to `reviews.bookinfo` return 503 immediately after applying a DestinationRule.
+Diagnose a 503 in namespace `bookinfo` using the analysis-first decision flow:
 
 ```bash
-# Step 1 — Run analysis
+# 1. Surface IST0xxx codes
 istioctl analyze --namespace bookinfo
-# Expected: IST0101 or a warning about TLS mismatch
 
-# Step 2 — Describe the target pod
-istioctl x describe pod <reviews-v1-pod>.bookinfo
+# 2. Understand what applies to the failing pod
+istioctl x describe pod <reviews-pod>.bookinfo
 
-# Step 3 — Check the DestinationRule
-kubectl get destinationrule reviews -n bookinfo -o yaml
+# 3. Inspect the proxy's cluster table
+istioctl proxy-config cluster <reviews-pod>.bookinfo \
+  --fqdn reviews.bookinfo.svc.cluster.local
+
+# 4. Confirm the fix via access log response flags
+kubectl logs <reviews-pod> -n bookinfo -c istio-proxy | tail -5
 ```
 
-**Explanation:** If the mesh has global STRICT mTLS and the DestinationRule omits the `trafficPolicy.tls` block, Envoy sends plaintext to a server that rejects it. The fix is to set `tls.mode: ISTIO_MUTUAL` in the DestinationRule.
+See [Lab 17 — Troubleshooting Configuration](../../labs/04-troubleshooting/lab-17-troubleshooting-configuration.md) for a full walkthrough.
 
 ---
 
@@ -316,6 +386,25 @@ kubectl get destinationrule reviews -n bookinfo -o yaml
 - PeerAuthentication STRICT + DestinationRule `tls.mode: DISABLE` = 503 `UC`. With no DestinationRule, auto mTLS works.
 - RBAC 403 is logged in the sidecar at `rbac:debug` level.
 - `istioctl validate` checks schema; `istioctl analyze` checks cross-resource references.
+
+---
+
+## Exam Focus
+
+- **Curriculum:** Troubleshooting (20%) — analyze Istio configuration with `istioctl analyze`; identify and fix IST0101, IST0102, IST0118, IST0123, IST0132, IST0173, IST0174 on VirtualService, DestinationRule, Gateway, Service, and Namespace resources.
+- **Typical task:** "`istioctl analyze -n bookinfo` reports IST0173 on DestinationRule `reviews`. Traffic returns 503 UH. Fix the subset selector."
+- **Fastest approach — decision flow:**
+  1. `istioctl analyze --namespace <ns>` — find the IST0xxx code and the resource it affects
+  2. `istioctl x describe pod <pod>.<ns>` — confirm which routes and policies apply to the target pod
+  3. `istioctl proxy-config cluster <pod>.<ns>` — verify the proxy sees the expected clusters and healthy endpoints
+  4. `kubectl logs <pod> -n <ns> -c istio-proxy | tail -20` — read access log response flags to confirm the fix
+- **Find it in the docs:** [Configuration Analysis Messages](https://istio.io/v1.31/docs/reference/config/analysis/) (search: "analysis messages IST0101")
+- **Common traps:**
+  - Fixing IST0101 (host not found) on a VirtualService but not checking the DestinationRule subset labels — may trigger IST0173 next.
+  - Using `istio-injection: enabled` as an **annotation** instead of the **label** `istio-injection=enabled` — injection silently does not happen.
+  - `istioctl validate` only checks schema; it does **not** catch IST0101, IST0173, or IST0174. Use `istioctl analyze` for cross-resource checks.
+  - Short host names work only within the same namespace; cross-namespace references must use the FQDN (`service.namespace.svc.cluster.local`).
+  - Having both `istio-injection=enabled` **and** `istio.io/rev=<rev>` on the same namespace (IST0123) silently picks the default revision injector, not the pinned one.
 
 ---
 

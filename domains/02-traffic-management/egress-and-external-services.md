@@ -28,8 +28,10 @@ host that is NOT in Istio's service registry:
 Set globally during installation:
 
 ```bash
-istioctl install --set meshConfig.outboundTrafficPolicy.mode=REGISTRY_ONLY -y
+istioctl install --set profile=demo --set meshConfig.outboundTrafficPolicy.mode=REGISTRY_ONLY -y
 ```
+
+Re-running `istioctl install` without `--set profile=...` applies the `default` profile and removes components that profile lacks (such as the demo egress gateway), so repeat the profile you installed with.
 
 Or patch the `istio` ConfigMap after installation:
 
@@ -307,21 +309,23 @@ kubectl exec deploy/sleep -- curl -s http://httpbin.org/headers | grep -i host
 kubectl logs deploy/istio-egressgateway -n istio-system | tail -20
 ```
 
-## Practice Example
+## Minimal Example
 
-**Scenario:** Allow mesh workloads to reach `api.github.com` on port 443 using DNS
-resolution, and verify the access from the `sleep` pod.
+Allow `httpbin.org` on ports 80 and 443 when outbound policy is `REGISTRY_ONLY`:
 
 ```yaml
 apiVersion: networking.istio.io/v1
 kind: ServiceEntry
 metadata:
-  name: github-api
+  name: httpbin-ext
   namespace: default
 spec:
   hosts:
-    - api.github.com
+    - httpbin.org
   ports:
+    - number: 80
+      name: http
+      protocol: HTTP
     - number: 443
       name: https
       protocol: HTTPS
@@ -330,19 +334,13 @@ spec:
 ```
 
 ```bash
-# Verify registration
-kubectl get serviceentry github-api
-
-# Test from sleep pod
-kubectl exec deploy/sleep -- curl -s -o /dev/null -w "%{http_code}" https://api.github.com
+kubectl get serviceentry httpbin-ext -n default
+kubectl exec deploy/sleep -- curl -s -o /dev/null -w "%{http_code}\n" http://httpbin.org/status/200
+# 200
 ```
 
-Expected output: `200` (or `301`/`403` depending on API endpoint — the key is that the
-connection is not blocked by Istio).
-
-**Explanation:** With `REGISTRY_ONLY` outbound policy and no ServiceEntry, the request
-would return `502`. After applying the ServiceEntry, the sidecar can resolve and connect
-to the external host.
+See [Lab 10 — Egress and External Services](../../labs/02-traffic-management/lab-10-egress-external-services.md)
+for the full walkthrough including egress gateway routing.
 
 ## Key Points to Remember
 
@@ -356,12 +354,28 @@ to the external host.
 - WorkloadEntry/WorkloadGroup pair with ServiceEntry (`workloadSelector`) to expose VMs as
   mesh services.
 
+## Exam Focus
+
+- **Curriculum:** Traffic Management — configure `outboundTrafficPolicy`; create `ServiceEntry` resources to register external hosts; route egress traffic through an egress gateway.
+- **Typical task:** The mesh outbound policy is `REGISTRY_ONLY`. The `sleep` pod in namespace `ext-test` cannot reach `api.example.com:443`. Create a ServiceEntry named `example-ext` in namespace `ext-test` that restores access.
+- **Fastest approach:**
+  1. `kubectl apply` a ServiceEntry: set `hosts`, `ports`, `location: MESH_EXTERNAL`, `resolution: DNS`.
+  2. Verify: `kubectl exec deploy/sleep -n ext-test -- curl -s -o /dev/null -w "%{http_code}" https://api.example.com/`.
+  3. If an egress gateway is required: apply ServiceEntry → Gateway (selector `istio: egressgateway`) → VirtualService with two `http` match sections — one for `mesh` gateways routing to `istio-egressgateway.istio-system.svc.cluster.local`, one for the named gateway routing to the external host.
+- **Find it in the docs:** [Accessing External Services](https://istio.io/v1.31/docs/tasks/traffic-management/egress/egress-control/) (search: "ServiceEntry external service").
+- **Common traps:**
+  - Using `MESH_INTERNAL` for a truly external host — mTLS policy then applies and causes 503 `UC` under STRICT PeerAuthentication.
+  - Registering only port 80 when the application also uses port 443 — `REGISTRY_ONLY` blocks the unregistered port separately.
+  - Egress gateway VirtualService missing the `mesh` match block — sidecar traffic bypasses the gateway and goes directly to the external host.
+  - `resolution: NONE` skips cluster creation; Envoy forwards to the original destination IP without applying policies or telemetry.
+  - Applying a DestinationRule `tls.mode: DISABLE` on a `MESH_EXTERNAL` host with STRICT mTLS returns 503 `UC`.
+
 ## Study Resources
 
-- [Istio 1.31 — Accessing External Services](https://archive.istio.io/v1.31/docs/tasks/traffic-management/egress/egress-control/)
-- [Istio 1.31 — Egress Gateways](https://archive.istio.io/v1.31/docs/tasks/traffic-management/egress/egress-gateway/)
-- [ServiceEntry API reference](https://archive.istio.io/v1.31/docs/reference/config/networking/service-entry/)
-- [WorkloadEntry API reference](https://archive.istio.io/v1.31/docs/reference/config/networking/workload-entry/)
+- [Istio 1.31 — Accessing External Services](https://istio.io/v1.31/docs/tasks/traffic-management/egress/egress-control/)
+- [Istio 1.31 — Egress Gateways](https://istio.io/v1.31/docs/tasks/traffic-management/egress/egress-gateway/)
+- [ServiceEntry API reference](https://istio.io/v1.31/docs/reference/config/networking/service-entry/)
+- [WorkloadEntry API reference](https://istio.io/v1.31/docs/reference/config/networking/workload-entry/)
 
 ## Hands-On Practice
 

@@ -20,7 +20,11 @@ By the end of this lab you will be able to:
 
 ## Estimated Time
 
-35 minutes
+55 minutes
+
+> **Exam environment note:** This lab deploys Bookinfo from `raw.githubusercontent.com` as lab
+> setup. GitHub is not accessible on exam hosts; in an exam, Bookinfo would already be deployed
+> or provided as a local manifest. The Exam-Style Tasks below do not require downloading from GitHub.
 
 ---
 
@@ -338,12 +342,249 @@ external traffic should remain blocked.
 
 ---
 
+## Exam-Style Tasks
+
+> **Cluster state expected:** Bookinfo deployed in namespace `default`, STRICT PeerAuthentication
+> active, policies `allow-nothing`, `productpage-viewer`, `details-viewer`, `reviews-viewer`, and
+> `ratings-viewer` present, and a pod named `curl` running in `default` (end of Part 5, before
+> Cleanup). Tasks are independent of each other; each can be attempted in isolation.
+
+### Task 1: Block a specific HTTP method (5 pts)
+
+In namespace `default`, create an AuthorizationPolicy named `deny-delete-all` with no workload
+selector and `action: DENY` that blocks all HTTP `DELETE` requests in the namespace.
+
+**Time target:** 4 min
+
+**Docs:** [Istio 1.31 — Authorization Policy reference](https://istio.io/v1.31/docs/reference/config/security/authorization-policy/) (search: "authorization policy deny")
+
+**Verify**
+
+```bash
+# DELETE request must be blocked (DENY fires before any ALLOW)
+kubectl exec -n default curl -- \
+  curl -X DELETE http://productpage:9080/productpage \
+  -s -o /dev/null -w "%{http_code}\n"
+# Expected: 403
+
+# GET request must still succeed (DENY rule does not match GET)
+kubectl exec -n default curl -- \
+  curl http://productpage:9080/productpage \
+  -s -o /dev/null -w "%{http_code}\n"
+# Expected: 200
+```
+
+<details>
+<summary>Solution</summary>
+
+```bash
+kubectl apply -n default -f - <<'EOF'
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: deny-delete-all
+  namespace: default
+spec:
+  action: DENY
+  rules:
+  - to:
+    - operation:
+        methods:
+        - "DELETE"
+EOF
+```
+
+DENY is evaluated before ALLOW (order: CUSTOM → DENY → ALLOW), so this policy blocks DELETE
+regardless of any ALLOW policies. GET requests are unaffected because the DENY rule only matches
+DELETE.
+
+</details>
+
+### Task 2: Grant cross-namespace read access (5 pts)
+
+Create namespace `exam-monitor` with label `istio-injection=enabled`. In namespace `default`,
+create an AuthorizationPolicy `allow-exam-monitor-productpage` targeting workload
+`app: productpage` that permits `GET` requests from namespace `exam-monitor`. Deploy a pod named
+`probe` (image `curlimages/curl:8.6.0`, command `sleep infinity`) in namespace `exam-monitor` and
+verify it can reach `productpage` in namespace `default`.
+
+**Time target:** 6 min
+
+**Docs:** [Istio 1.31 — Authorization with HTTP](https://istio.io/v1.31/docs/tasks/security/authorization/authz-http/) (search: "namespace source authorization")
+
+**Verify**
+
+```bash
+kubectl exec -n exam-monitor probe -- \
+  curl http://productpage.default.svc.cluster.local:9080/productpage \
+  -s -o /dev/null -w "%{http_code}\n"
+# Expected: 200
+```
+
+<details>
+<summary>Solution</summary>
+
+```bash
+# Create the monitoring namespace with injection enabled
+kubectl create namespace exam-monitor
+kubectl label namespace exam-monitor istio-injection=enabled
+
+# Deploy the probe pod
+kubectl run probe --image=curlimages/curl:8.6.0 \
+  -n exam-monitor --restart=Never -- sleep infinity
+kubectl wait --for=condition=ready pod/probe -n exam-monitor --timeout=60s
+
+# Create the ALLOW policy targeting productpage
+kubectl apply -f - <<'EOF'
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-exam-monitor-productpage
+  namespace: default
+spec:
+  selector:
+    matchLabels:
+      app: productpage
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        namespaces:
+        - "exam-monitor"
+    to:
+    - operation:
+        methods:
+        - "GET"
+EOF
+```
+
+The `allow-nothing` baseline denies all traffic unless an ALLOW policy matches. The new policy
+explicitly allows GET from `exam-monitor` to `productpage`. The `namespaces` field requires STRICT
+mTLS (active from the lab) so the sidecar can read the peer namespace.
+
+</details>
+
+### Task 3: Deny a specific service account (5 pts)
+
+In namespace `default`, create an AuthorizationPolicy `deny-curl-ratings` targeting workload
+`app: ratings` with `action: DENY` that blocks all requests from service account
+`cluster.local/ns/default/sa/default` (the service account used by the `curl` test pod). The
+existing `ratings-viewer` policy that allows `bookinfo-reviews` must remain in place.
+
+**Time target:** 4 min
+
+**Docs:** [Istio 1.31 — Authorization Policy reference](https://istio.io/v1.31/docs/reference/config/security/authorization-policy/) (search: "authorization policy principals deny")
+
+**Verify**
+
+```bash
+# curl pod uses SA default/default — DENY matches — 403
+kubectl exec -n default curl -- \
+  curl http://ratings:9080/ratings/0 \
+  -s -o /dev/null -w "%{http_code}\n"
+# Expected: 403
+```
+
+<details>
+<summary>Solution</summary>
+
+```bash
+kubectl apply -n default -f - <<'EOF'
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: deny-curl-ratings
+  namespace: default
+spec:
+  selector:
+    matchLabels:
+      app: ratings
+  action: DENY
+  rules:
+  - from:
+    - source:
+        principals:
+        - "cluster.local/ns/default/sa/default"
+EOF
+```
+
+The `curl` pod was created with `kubectl run` without a `serviceAccountName`, so it uses the
+namespace `default` service account (`default/default`). The DENY policy explicitly blocks that
+principal. `principals` requires STRICT mTLS to propagate the peer identity.
+
+</details>
+
+### Task 4: Allow access via request header condition (5 pts)
+
+In namespace `default`, create an AuthorizationPolicy `ratings-when-header` targeting workload
+`app: ratings` with `action: ALLOW` that allows `GET` requests from any source when the HTTP
+header `x-ratings-override` has value `allow`. Do not modify or delete `ratings-viewer`.
+
+> **Note:** This task is independent of Task 3. If applying after Task 3, delete the
+> `deny-curl-ratings` DENY policy first so it does not shadow the ALLOW rule:
+> `kubectl delete authorizationpolicy deny-curl-ratings -n default --ignore-not-found`
+
+**Time target:** 5 min
+
+**Docs:** [Istio 1.31 — Authorization Policy reference](https://istio.io/v1.31/docs/reference/config/security/authorization-policy/) (search: "when condition request headers")
+
+**Verify**
+
+```bash
+# curl pod (SA default/default) — no header — no ALLOW matches — 403
+kubectl exec -n default curl -- \
+  curl http://ratings:9080/ratings/0 \
+  -s -o /dev/null -w "%{http_code}\n"
+# Expected: 403
+
+# With header — ratings-when-header ALLOW matches — 200
+kubectl exec -n default curl -- \
+  curl -H "x-ratings-override: allow" http://ratings:9080/ratings/0 \
+  -s -o /dev/null -w "%{http_code}\n"
+# Expected: 200
+```
+
+<details>
+<summary>Solution</summary>
+
+```bash
+kubectl apply -n default -f - <<'EOF'
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: ratings-when-header
+  namespace: default
+spec:
+  selector:
+    matchLabels:
+      app: ratings
+  action: ALLOW
+  rules:
+  - to:
+    - operation:
+        methods:
+        - "GET"
+    when:
+    - key: request.headers[x-ratings-override]
+      values:
+      - "allow"
+EOF
+```
+
+The `when` field restricts the rule to requests where the header matches. Without the header,
+no ALLOW policy matches for the `curl` pod (SA `default/default`), so the `allow-nothing`
+baseline denies the request. With the header, `ratings-when-header` matches and permits it.
+
+</details>
+
 ## Cleanup
 
 ```bash
-kubectl delete namespace monitoring --ignore-not-found
+kubectl delete namespace monitoring exam-monitor --ignore-not-found
 kubectl delete authorizationpolicy allow-nothing details-viewer reviews-viewer \
-  ratings-viewer productpage-viewer deny-post -n default --ignore-not-found
+  ratings-viewer productpage-viewer deny-post deny-delete-all \
+  allow-exam-monitor-productpage deny-curl-ratings ratings-when-header \
+  -n default --ignore-not-found
 kubectl delete peerauthentication default -n default --ignore-not-found
 kubectl delete -f \
   https://raw.githubusercontent.com/istio/istio/release-1.31/samples/bookinfo/platform/kube/bookinfo.yaml \

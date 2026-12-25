@@ -19,7 +19,7 @@ By the end of this lab you will be able to:
 
 ## Estimated Time
 
-25 minutes
+40 minutes
 
 ---
 
@@ -371,6 +371,159 @@ existing v1. You want to:
 - Header manipulation in a route applies to the forwarded (non-mirrored) traffic. For
   the shadow request, check the Istio docs — mirrored requests cannot have independent
   header manipulation.
+
+---
+
+## Exam-Style Tasks
+
+### Task 1: Pin a service to a single version (5 pts)
+
+The DestinationRule for `ratings` in namespace `default` defines subsets `v1` and `v2`
+(applied in Exercise 1.1). No VirtualService currently exists for `ratings`. Create a
+VirtualService named `ratings-v1-pin` in `default` that routes 100% of traffic to the
+`ratings` service to subset `v1`.
+
+**Time target:** 5 min
+
+**Docs:** [Request Routing](https://istio.io/v1.31/docs/tasks/traffic-management/request-routing/) (search: "request routing destination subset")
+
+**Verify:**
+
+```bash
+kubectl get virtualservice ratings-v1-pin -n default \
+  -o jsonpath='{.spec.http[0].route[0].destination.subset}'
+# v1
+
+istioctl analyze -n default
+# Note: destination-rule-all.yaml includes ratings subsets v2-mysql and v2-mysql-vm
+# which have no matching pods. Expect IST0173 errors for those subsets; they are
+# pre-existing and unrelated to this task. The VirtualService itself is valid.
+```
+
+<details>
+<summary>Solution</summary>
+
+```bash
+kubectl apply -f - <<EOF
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: ratings-v1-pin
+  namespace: default
+spec:
+  hosts:
+    - ratings
+  http:
+    - route:
+        - destination:
+            host: ratings
+            subset: v1
+EOF
+```
+
+</details>
+
+### Task 2: Configure a weighted traffic split (5 pts)
+
+The DestinationRule for `ratings` in `default` defines subsets `v1` and `v2`. No
+VirtualService exists for `ratings` on a clean lab-end cluster (if `ratings-v1-pin`
+from Task 1 is present, delete it first: `kubectl delete vs ratings-v1-pin -n default`).
+Create a VirtualService named `ratings-weighted` in `default` sending 80% of requests
+to `ratings:v1` and 20% to `ratings:v2`.
+
+**Time target:** 5 min
+
+**Docs:** [Traffic Shifting](https://istio.io/v1.31/docs/tasks/traffic-management/traffic-shifting/) (search: "weighted traffic split virtualservice")
+
+**Verify:**
+
+```bash
+kubectl get virtualservice ratings-weighted -n default \
+  -o jsonpath='{.spec.http[0].route[*].weight}'
+# 80 20
+```
+
+<details>
+<summary>Solution</summary>
+
+```bash
+kubectl apply -f - <<EOF
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: ratings-weighted
+  namespace: default
+spec:
+  hosts:
+    - ratings
+  http:
+    - route:
+        - destination:
+            host: ratings
+            subset: v1
+          weight: 80
+        - destination:
+            host: ratings
+            subset: v2
+          weight: 20
+EOF
+```
+
+</details>
+
+### Task 3: Mirror traffic to a shadow version (5 pts)
+
+The DestinationRule for `ratings` in `default` defines subsets `v1` and `v2`. No
+VirtualService exists for `ratings` on a clean lab-end cluster (if `ratings-v1-pin` or
+`ratings-weighted` from earlier tasks is present, delete it first). Create a VirtualService
+named `ratings-mirror` in `default` that routes 100% of primary traffic to `ratings:v1`
+and mirrors 50% of requests to `ratings:v2`. The mirror is fire-and-forget; the client
+response must come from `v1`.
+
+**Time target:** 6 min
+
+**Docs:** [Mirroring](https://istio.io/v1.31/docs/tasks/traffic-management/mirroring/) (search: "traffic mirroring virtualservice")
+
+**Verify:**
+
+```bash
+kubectl get virtualservice ratings-mirror -n default \
+  -o jsonpath='{.spec.http[0].mirrorPercentage.value}'
+# 50
+
+kubectl get virtualservice ratings-mirror -n default \
+  -o jsonpath='{.spec.http[0].mirror.subset}'
+# v2
+```
+
+<details>
+<summary>Solution</summary>
+
+```bash
+kubectl apply -f - <<EOF
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: ratings-mirror
+  namespace: default
+spec:
+  hosts:
+    - ratings
+  http:
+    - route:
+        - destination:
+            host: ratings
+            subset: v1
+          weight: 100
+      mirror:
+        host: ratings
+        subset: v2
+      mirrorPercentage:
+        value: 50.0
+EOF
+```
+
+</details>
 
 ---
 
